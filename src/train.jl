@@ -2,10 +2,8 @@
     train(m, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})
 Calibrate the model `m` on the covariates `X` and responses `Y`.
 
-In general, `X` should be a matrix, which columns correspond to respective regressors.
+In general, `X` should be a vector or a matrix, which columns correspond to respective regressors.
 The number of regressors must match the specification of the model.
-
-For `m::UniPostModel`, `X` can be a vector, if it is a matrix with multiple columns, they will be averaged before training.
 """
 function train(m::UniPostModel, X::AbstractVector{<:Number}, Y::AbstractVector{<:Number})::Nothing
     Base.require_one_based_indexing(X, Y)
