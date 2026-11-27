@@ -14,31 +14,32 @@ struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
     errors::Vector{F}
     scores::Vector{F}
     scale::Base.RefValue{F}
-    params::Vector{F}
+    params::Vector{Float64}
     σ::Base.RefValue{F}
     opt::Opt
     filter::Bool
     abs::Bool
+    delta::Float64
     function GARCH(::Type{F}, n::Integer; 
             filter::Bool=false, abs::Bool=false, 
             abstol::Float64=get_hyperparam(:abstol), reltol::Float64=get_hyperparam(:reltol), 
             maxeval::Int=get_hyperparam(:maxeval), nloptalg::Symbol=get_hyperparam(:garch_solver)) where {F<:AbstractFloat}
         opt = NLopt.Opt(nloptalg, 2)
-        NLopt.lower_bounds!(opt, zeros(2) .+ abstol)
-        NLopt.upper_bounds!(opt, ones(2) .- abstol)
+        NLopt.lower_bounds!(opt, zeros(2))
+        NLopt.upper_bounds!(opt, ones(2))
         NLopt.xtol_abs!(opt, abstol)
         NLopt.xtol_rel!(opt, reltol)
         NLopt.nlopt_set_maxeval(opt, maxeval)
-        NLopt.inequality_constraint!(opt, (x, g) -> _variance_targeting(x, g) + abstol)
         new{F}(
             Vector{F}(undef, n),
             Vector{F}(undef, n),
             Ref{F}(1.0),
-            Vector{F}(undef, 2),
+            Vector{Float64}(undef, 2),
             Ref{F}(1.0),
             opt,
             filter,
-            abs
+            abs,
+            1e-7
         )
     end
 end
@@ -58,39 +59,43 @@ matchwindow(m::GARCH, window::Integer) = length(m.errors) == window
 Returns the parameters of the GARCH model `m` as a tuple `(α, β, ω)`, where ``\\sigma_{t}^{2} = \\alpha \\sigma_{t-1}^{2} + \\beta \\epsilon_{t-1}^{2} + \\omega``.
 """
 function getparams(m::GARCH)
-    return (m.params[1], m.params[2], abs2(m.scale[])*(1.0 - m.params[1] - m.params[2]))
+    alpha, beta, gamma = _decode_garch(m.params, m.delta)
+    return (alpha, beta, abs2(m.scale[])*gamma)
 end
 
 function advance!(m::GARCH, ::Vararg{Union{Number, AbstractVector{<:Number}}})::Nothing
-    variance = abs2(m.σ[])*(m.params[1] + m.params[2])
-    variance += 1.0 - m.params[1] - m.params[2]
+    alpha, beta, gamma = _decode_garch(m.params, m.delta)
+    variance = abs2(m.σ[])*(alpha + beta)
+    variance += gamma
     m.σ[] = sqrt(variance)
     return nothing
 end
 
-function _objective_garch(params::Vector, errors::Vector{<:AbstractFloat})
+function _objective_garch(params::Vector, errors::Vector{<:AbstractFloat}, delta::Float64)
+    alpha, beta, gamma = _decode_garch(params, delta)
     loss = 0.0
     variance = 1.0
     epsilon = eps(eltype(params))
     for i in eachindex(errors)
         squared_error = abs2(errors[i]) + epsilon
         loss += squared_error/variance + log(variance)
-        variance *= params[1]
-        variance += params[2]*squared_error
-        variance += 1.0 - params[1] - params[2]
+        variance *= alpha
+        variance += beta*squared_error
+        variance += gamma
     end
     return loss/length(errors)
 end
 
 function _forward_pass!(m::GARCH)
+    alpha, beta, gamma = _decode_garch(m.params, m.delta)
     variance = 1.0
     epsilon = eps(eltype(m.params))
     for i in eachindex(m.errors)
         m.scores[i] = m.errors[i]/sqrt(variance)
         squared_error = abs2(m.errors[i]) + epsilon
-        variance *= m.params[1]
-        variance += m.params[2]*squared_error
-        variance += 1.0 - m.params[1] - m.params[2]
+        variance *= alpha
+        variance += beta*squared_error
+        variance += gamma
     end
     if m.abs
         m.scores .= abs.(m.scores)
@@ -101,8 +106,8 @@ function _forward_pass!(m::GARCH)
 end
 
 function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
-    m.params[1] = 0.8
-    m.params[2] = 0.1
+    m.params[1] = (0.9 - 2m.delta) / (1 - 3m.delta)  # alpha = 0.8
+    m.params[2] = (0.8 - m.delta) / (0.9 - 2m.delta) # beta = 0.1
     for i in eachindex(m.errors)
         m.errors[i] = Y[i] - X[i]
     end
@@ -113,7 +118,7 @@ function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Num
         return nothing
     end
     m.errors .= m.errors./m.scale[]
-    f(u) = _objective_garch(u, m.errors)
+    f(u) = _objective_garch(u, m.errors, m.delta)
     NLopt.min_objective!(m.opt, _autodiff(f))
     _, _, ret = NLopt.optimize!(m.opt, m.params)
     _nlopt_check_success(ret, m.params)
@@ -122,6 +127,7 @@ function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Num
 end
 
 function _predict(m::GARCH{F}, input::Number, prob::AbstractFloat) where {F<:AbstractFloat}
+    iszero(m.scale[]) && return input
     σ = m.σ[]*m.scale[]
     if m.filter 
         if m.abs
@@ -156,4 +162,11 @@ function _predict!(m::GARCH, output::AbstractVector{<:AbstractFloat}, input::Abs
         output[j] = _predict(m, input[begin], prob[j])
     end
     return nothing
+end
+
+function _decode_garch(params, delta)
+    p, q = params
+    remaining = 1 - 3delta
+    s = remaining * p
+    return delta + s * q, delta + s * (1 - q), delta + remaining * (1 - p)
 end
