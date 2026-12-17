@@ -21,7 +21,10 @@ const HYPERPARAMS = Dict{Symbol, Union{Vector{<:Any}, Ref{<:Any}}}(
     :nlambdas => Ref{Int}(20),
     :reltol => Ref{Float64}(0.0),
     :abstol => Ref{Float64}(1e-7),
-    :maxeval => Ref{Int}(1_000)
+    :maxeval => Ref{Int}(1_000),
+    :quantile_alpha => Ref{Float64}(1.0),
+    :quantile_beta => Ref{Float64}(1.0),
+    :sample_quantile => Ref{Symbol}(:interp)
 )
 
 import Base: getindex, firstindex, lastindex, eachindex, length, show

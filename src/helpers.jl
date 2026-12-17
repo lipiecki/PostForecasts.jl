@@ -28,6 +28,14 @@ function isunique(X::AbstractVector{<:Integer})
     return true
 end
 
+function normal_cdf(x::Number)
+    return 0.5 * (1 + erf(x / sqrt(2)))
+end
+
+function normal_pdf(x::Number)
+    return exp(-0.5 * x^2) / sqrt(2 * π)
+end
+
 function _autodiff(f::Function)
     function nlopt_fn(x::Vector, grad::Vector)
         if length(grad) > 0
@@ -60,10 +68,55 @@ function _nlopt_check_success(ret::Symbol, params::Vector{<:Number})::Nothing
     return nothing
 end
 
-function normal_cdf(x::Number)
-    return 0.5 * (1 + erf(x / sqrt(2)))
-end
-
-function normal_pdf(x::Number)
-    return exp(-0.5 * x^2) / sqrt(2 * π)
+function _sample_quantile_generator(absolute::Bool)::Function
+    method = get_hyperparam(:sample_quantile)
+    if method == :interp
+        alpha = get_hyperparam(:quantile_alpha)
+        beta = get_hyperparam(:quantile_beta)
+        if absolute
+            function absolute_quantile(x::AbstractVector{<:Number}, p::AbstractFloat)
+                p ≈ 0.5 && return zero(promote_type(eltype(x), typeof(p)))
+                q = quantile(x, abs(2p - 1), sorted=true, alpha=alpha, beta=beta)
+                return p < 0.5 ? -q : q
+            end
+            function absolute_quantile(x::AbstractVector{<:Number}, probs::AbstractVector{<:AbstractFloat})
+                if all(p -> p ≈ 0.5, probs)
+                    return map(p -> zero(promote_type(eltype(x), typeof(p))), probs)
+                end
+                levels = map(p -> abs(2p - 1), probs)
+                corrections = quantile(x, levels, sorted=true, alpha=alpha, beta=beta)
+                return map(probs, corrections) do p, q
+                    p ≈ 0.5 ? zero(q) : (p < 0.5 ? -q : q)
+                end
+            end
+            return absolute_quantile
+        else
+            return function (x::AbstractVector{<:Number}, p::Union{AbstractFloat, AbstractVector{<:AbstractFloat}})
+                return quantile(x, p, sorted=true, alpha=alpha, beta=beta)
+            end
+        end
+    elseif method == :emp
+        if absolute
+            return function (x::AbstractVector{<:Number}, p::AbstractFloat)
+                p ≈ 0.5 && return zero(eltype(x))
+                n = length(x)
+                rank = Int(ceil(abs(2p - 1) * (n + 1)))
+                rank = clamp(rank, 1, n)
+                return p < 0.5 ? -x[rank] : x[rank]
+            end
+        else
+            return function (x::AbstractVector{<:Number}, p::AbstractFloat)
+                n = length(x)
+                p ≈ 0.5 && return median(x)
+                if p < 0.5
+                    rank = ceil(n - floor(Int, (n + 1) * (1-p)))
+                else
+                    rank = ceil(Int, (n + 1) * p)
+                end
+                return x[clamp(rank, 1, n)]
+            end
+        end
+    else
+        error("unsupported sample quantile method $(method)")
+    end
 end

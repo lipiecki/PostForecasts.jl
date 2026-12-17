@@ -1,11 +1,16 @@
 """
     CP([type::Type{F}=Float64,] n::Integer[; abs::Bool=true]) where {F<:AbstractFloat}
-Creates a `CP{F}<:UniPostModel{F}<:PostModel{F}` model for conformal prediction that stores the non-conformity scores of `n` observations. Optional keyword argument `abs` specifies whether to use absolute errors.
+Creates a `CP{F,Q}<:UniPostModel{F}<:PostModel{F}` model for conformal prediction that stores the non-conformity scores of `n` observations. Optional keyword argument `abs` specifies whether to use absolute errors.
 """
-struct CP{F<:AbstractFloat} <: UniPostModel{F}
+struct CP{F<:AbstractFloat, Q} <: UniPostModel{F}
     scores::Vector{F}
     abs::Bool
-    CP(::Type{F}, n::Integer; abs::Bool=true) where {F<:AbstractFloat} = new{F}(Vector{F}(undef, n), abs)
+    sample_quantile::Q
+
+    function CP(::Type{F}, n::Integer; abs::Bool=true) where {F<:AbstractFloat}
+        estimator = _sample_quantile_generator(abs)
+        return new{F, typeof(estimator)}(Vector{F}(undef, n), abs, estimator)
+    end
 end
 
 CP(n::Integer; abs::Bool=true) = CP(Float64, n; abs=abs)
@@ -25,45 +30,40 @@ function getscores(m::CP)
 end
 
 function _train(m::CP, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
-    for i in eachindex(m.scores)
-        m.scores[i] = Y[i] - X[i]
-    end
-    if m.abs
-        for i in eachindex(m.scores)
-            m.scores[i] = abs(m.scores[i])
-        end
-    end
+    map!(-, m.scores, Y, vec(X))
+    m.abs && map!(abs, m.scores, m.scores)
     sort!(m.scores)
     return nothing
 end
 
-function _predict(m::CP{F}, input::Number, prob::AbstractFloat) where {F<:AbstractFloat}
-    if m.abs
-        sgn::F = prob ≈ 0.5 ? 0.0 : (prob < 0.5 ? -1.0 : 1.0)
-        return input + sgn*quantile(m.scores, (2prob - 1)sgn, sorted=true, alpha=1, beta=1)
-    else
-        return input + quantile(m.scores, prob, sorted=true, alpha=1, beta=1)
-    end
+function _cp_prediction(m::CP, input, prob, q)
+    m.abs && prob ≈ 0.5 && return convert(promote_type(typeof(input), typeof(q)), input)
+    return input + q
+end
+
+function _predict(m::CP, input::Number, prob::AbstractFloat)
+    return _cp_prediction(m, input, prob, m.sample_quantile(m.scores, prob))
 end
 
 function _predict(m::CP{F}, input::Number, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
     output = Vector{F}(undef, length(prob))
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
-    end
+    _predict!(m, output, input, prob)
     return output
 end
 
 function _predict!(m::CP, output::AbstractVector{<:AbstractFloat}, input::Number, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
+    if applicable(m.sample_quantile, m.scores, prob)
+        corrections = m.sample_quantile(m.scores, prob)
+        map!(output, prob, corrections) do p, q
+            _cp_prediction(m, input, p, q)
+        end
+    else
+        map!(p -> _predict(m, input, p), output, prob)
     end
     return nothing
 end
 
 function _predict!(m::CP, output::AbstractVector{<:AbstractFloat}, input::AbstractVector{<:Number}, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input[begin], prob[j])
-    end
-    return nothing
+    isempty(output) && return nothing
+    return _predict!(m, output, input[begin], prob)
 end
