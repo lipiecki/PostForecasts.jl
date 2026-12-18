@@ -67,8 +67,8 @@ end
 
 """
     getcdf(m::IDR [, r])
-Return a matrix corresponding to the cumulative distribution function values from model `m`. The [i,j] element of the output matrix represents the cumulative probability at the j-th order statistic of response values conditional on the i-th order statistic of regressor values. 
-    
+Return the fitted conditional CDF matrix for regressor `r`. Entry `[i, j]` gives the cumulative probability at `gety(m)[j]` conditional on the regressor value `getx(m, r)[i]`.
+
 If the model has multiple regressors, the optional argument `r::Integer = 1` can be used to specify the regressor index.
 """
 function getcdf(m::IDR, r::Integer = 1)

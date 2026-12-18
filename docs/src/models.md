@@ -83,20 +83,21 @@ empirical_hs = CP(100; abs=false)
 These settings are package-wide. Each `CP` instance captures them when constructed, so set them before creating a model or calling `point2quant`, `conformalize`, or `conformalize!`. Use [`get_hyperparam`](@ref) to inspect the current settings.
 
 ## Isotonic distributional regression
-Isotonic Distributional Regression [(IDR; Henzi et al., 2021)](https://doi.org/10.1111/rssb.12450) has been recently introduced as a novel nonparametric method for estimating distributions that are isotonic in the regressed variable, which means that the quantiles of such distributions are non-decreasing w.r.t the regressor. In the training step, $n$ observations $(\hat{y}_i, y_i)_{i \in \text{training window}}$ are first sorted to be ascending in $\hat{y}_i$. Then, $n$ conditional distributions $\hat{F_i}(z) = \hat{F}(z|x_i)$ are obtained by solving the following min-max problem via abridged pool-adjacent-violators algorithm:
- 
-$\hat{F}_i(z) = \min_{k=1,...,i} \max_{j=k,..,n} \frac{1}{j-k+1}\sum_{l=k}^{j} \mathbb{1}\{y_{l} < z\},$
+Isotonic Distributional Regression [(IDR, Henzi et al., 2021)](https://doi.org/10.1111/rssb.12450) estimates conditional distributions whose quantiles are non-decreasing in the regressor. The $n$ pairs $(\hat{y}_i, y_i)$ in the training window are first sorted by increasing point forecast $\hat{y}_i$. For distinct regressor values $\hat{y}_1 < \cdots < \hat{y}_n$, the fitted conditional cumulative distribution functions (CDFs) $\hat{F}_i(z) = \hat{F}(z \mid \hat{y}_i)$ are given by
 
-where $z \in (y_i)_{i \in \text{training window}}$
-To obtain conditional distribution for any $\hat{y}\in\mathbb{R}$, the obtained distribution functions are interpolated
+$\hat{F}_i(z) = \min_{k=1,\ldots,i} \max_{j=k,\ldots,n} \frac{1}{j-k+1}\sum_{l=k}^{j} \mathbb{1}\{y_l \leq z\}.$
 
-$\hat{F}(z|\hat{y}) = \frac{\hat{y}-\hat{y}_i}{\hat{y}_{i+1} - \hat{y}_i}\hat{F}_i(z) + \frac{\hat{y}_{i+1} - \hat{y}}{\hat{y}_{i+1} - \hat{y}_i} \hat{F}_{i+1}(z),$
+The implementation groups adjacent regressor values that are approximately equal (`≈`) after sorting. It computes the empirical CDF of the responses in each group and weights each group by its number of observations when pooling groups.
 
-If $\hat{y} < \hat{y}_1$ or $\hat{y} > \hat{y}_n$, we set $\hat{F}(z|\hat{y})$ to $\hat{F}_1(z)$ or $\hat{F}_n(z)$, respectively. Finally, since ProbcastSeries stores predictive distributions in the form of quantiles, we determine quantiles at specified levels as
+For a new point forecast $\hat{y}$ between consecutive regressor values $\hat{y}_i$ and $\hat{y}_{i+1}$ returned by `getx`, the conditional CDF is interpolated linearly.
 
-$\hat{q}_{\tau|\hat{y}} = \min\{z : \hat{F}(z|\hat{y}) \geq \tau\}.$
+$\hat{F}(z \mid \hat{y}) = \frac{\hat{y}_{i+1} - \hat{y}}{\hat{y}_{i+1} - \hat{y}_i}\hat{F}_i(z) + \frac{\hat{y}-\hat{y}_i}{\hat{y}_{i+1} - \hat{y}_i}\hat{F}_{i+1}(z).$
 
-The multivariate version of IDR is not supported, but ForecastSeries containing multiple forecasts can be used as input for computing ProbcastSeries. In such a case, multiple univariate IDR models are estimated and the resulting distributions functions $\hat{F}(z)$ are averaged. Since $z$ is limited to true values of the timeseries in training window, the distributions resulting from estimated IDRs are defined at the exact same points, which allows to efficiently and precisely compute the average across probability. 
+Outside the fitted regressor range, IDR uses the CDF at the nearest endpoint. The quantiles stored in `QuantForecasts` are obtained by inverting the conditional CDF at the requested probability levels.
+
+$\hat{q}_{\tau \mid \hat{y}} = \min\{z : \hat{F}(z \mid \hat{y}) \geq \tau\}.$
+
+When `PointForecasts` contains multiple forecasts, the package fits a separate univariate IDR model for each regressor. All models share the same response values returned by `gety`, so their conditional CDFs are averaged at each response value before extracting the quantiles. The package does not fit a joint multivariate IDR model.
 
 The implemented IDR estimation uses abridged pool-adjacent-violators algorithm introduced by [Henzi et al. (2022)](https://doi.org/10.1007/s11009-022-09937-2).
 
