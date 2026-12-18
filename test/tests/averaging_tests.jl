@@ -67,3 +67,21 @@ end
         end
     end
 end
+
+@testset "Low precision arithmetic" begin
+    pf = PointForecasts(Float16[40000 40000], Float16[0])
+    qf = QuantForecasts(Float16[40000], Float16[-40000], Float16(0.5))
+    @test getpred(average(pf), 1, 1) === Float16(40000)
+    @test getpred(qaverage(qf, qf), 1, 1) === Float16(40000)
+    @test mse(pf) == [1.6e9, 1.6e9]
+    @test pinball(qf) == [40000.0]
+end
+
+@testset "Incompatible low precision forecasts" begin
+    a = QuantForecasts(Float16[1], Float16[100], Float16(0.5))
+    b = QuantForecasts(Float16[2], Float16[100], Float16(0.51))
+    c = QuantForecasts(Float16[2], Float16[101], Float16(0.5))
+    @test_throws ArgumentError qaverage(a, b)
+    @test_throws ArgumentError qaverage(b, a)
+    @test_throws ArgumentError qaverage(a, c)
+end

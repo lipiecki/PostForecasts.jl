@@ -9,29 +9,16 @@ Average the pool of point predictions from `pf`. Return `PointForecasts` contain
 - `average(pfs::AbstractVector{<:PointForecasts})` to average all individual forecasts from every `PointForecasts` in `pfs`
 - calling with multiple `PointForecasts` objects as consecutive arguments, e.g. `average(pf1, pf2, pf3)`, is equivalent to `average([pf1, pf2, pf3])`
 """
-function average(pf::PointForecasts; agg::Symbol=:mean)
-    npred(pf) == 1 && return pf
-    if agg == :mean
-        aggpred = vec(mean(viewpred(pf), dims=2))
-    elseif agg == :median
-        aggpred = vec(median(viewpred(pf), dims=2))
-    else
-        throw(ArgumentError("$(agg) is not a viable aggregation scheme"))
-    end
-    return PointForecasts(
-        aggpred,
-        getobs(pf),
-        getid(pf))
-end
+average(pf::PointForecasts; agg::Symbol=:mean) = average([pf]; agg)
 
 function average(pfs::AbstractVector{<:PointForecasts}; agg::Symbol=:mean)
     checkmatch(pfs)
     m = sum(npred, pfs)
-    m > 1 || return pfs[begin]
     (agg == :mean || agg == :median) || throw(ArgumentError("$(agg) is not a viable aggregation scheme"))
+    m > 1 || return pfs[begin]
     F = _average_type(pfs)
     avepred = Vector{F}(undef, length(pfs[begin]))
-    auxiliary = Vector{F}(undef, m)
+    auxiliary = Vector{promote_type(F, Float64)}(undef, m)
     for t in eachindex(pfs[begin])
         i = 0
         for pf in pfs
@@ -39,12 +26,12 @@ function average(pfs::AbstractVector{<:PointForecasts}; agg::Symbol=:mean)
                 auxiliary[i+=1] = getpred(pf, t, j)
             end
         end
-        avepred[t] = agg == :mean ? mean(auxiliary) : median(auxiliary)
+        avepred[t] = agg == :mean ? mean(auxiliary) : median!(auxiliary)
     end
     return PointForecasts(
         avepred,
-        getobs(pfs[begin]),
-        getid(pfs[begin]))
+        viewobs(pfs[begin]),
+        viewid(pfs[begin]))
 end
 
 function average(pfs::PointForecasts...; agg::Symbol=:mean)
@@ -128,20 +115,22 @@ Return `QuantForecasts` containing quantile predictions at the same quantile lev
 """
 function qaverage(qfs::AbstractVector{<:QuantForecasts})
     checkmatch(qfs; checkpred=true)
-    pred = zeros(_average_type(qfs), length(qfs[begin]), npred(qfs[begin]))
+    F = _average_type(qfs)
+    pred = Matrix{F}(undef, length(first(qfs)), npred(first(qfs)))
     for t in eachindex(qfs[begin])
         for i in 1:npred(qfs[begin])
+            total = zero(promote_type(F, Float64))
             for qf in qfs
-                pred[t, i] += getpred(qf, t, i)
+                total += getpred(qf, t, i)
             end
+            pred[t, i] = total / length(qfs)
         end
     end
-    pred ./= length(qfs)
     return QuantForecasts(
         pred,
-        getobs(qfs[begin]),
-        getid(qfs[begin]),
-        getprob(qfs[begin])
+        viewobs(qfs[begin]),
+        viewid(qfs[begin]),
+        viewprob(qfs[begin])
     )
 end
 

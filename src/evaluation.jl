@@ -6,7 +6,9 @@ function mae(pf::PointForecasts)
     loss = zeros(npred(pf))
     for i in 1:npred(pf)
         for t in eachindex(pf)
-            loss[i] += abs(getobs(pf, t) - getpred(pf, t, i))
+            y = Float64(getobs(pf, t))
+            x = Float64(getpred(pf, t, i))
+            loss[i] += abs(y - x)
         end
     end
     loss /= length(pf)
@@ -21,7 +23,9 @@ function mape(pf::PointForecasts; eps::AbstractFloat=1e-9)
     loss = zeros(npred(pf))
     for i in 1:npred(pf)
         for t in eachindex(pf)
-            loss[i] += abs(getobs(pf, t) - getpred(pf, t, i))/max(abs(getobs(pf, t)), eps)
+            y = Float64(getobs(pf, t))
+            x = Float64(getpred(pf, t, i))
+            loss[i] += abs(y - x)/max(abs(y), eps)
         end
     end
     loss *= 100.0/length(pf)
@@ -36,7 +40,9 @@ function smape(pf::PointForecasts; eps::AbstractFloat=1e-9)
     loss = zeros(npred(pf))
     for i in 1:npred(pf)
         for t in eachindex(pf)
-            loss[i] += 2abs(getobs(pf, t) - getpred(pf, t, i))/(max(abs(getobs(pf, t)), eps) + max(abs(getpred(pf, t, i)), eps))
+            y = Float64(getobs(pf, t))
+            x = Float64(getpred(pf, t, i))
+            loss[i] += 2abs(y - x)/(max(abs(y), eps) + max(abs(x), eps))
         end
     end
     loss *= 100.0/length(pf)
@@ -52,7 +58,9 @@ function mse(pf::PointForecasts)
     loss = zeros(npred(pf))
     for i in 1:npred(pf)
         for t in eachindex(pf)
-            loss[i] += (getobs(pf, t) - getpred(pf, t, i))^2
+            y = Float64(getobs(pf, t))
+            x = Float64(getpred(pf, t, i))
+            loss[i] += (y - x)^2
         end
     end
     loss /= length(pf)
@@ -70,12 +78,10 @@ Twice the mean pinball loss over a dense grid of equally spaced quantile levels 
 function pinball(qf::QuantForecasts)
     loss = zeros(npred(qf))
     for i in 1:npred(qf)
+        p = getprob(qf, i)
         for t in eachindex(qf)
-            if getobs(qf, t) < getpred(qf, t, i)
-                loss[i] += (getpred(qf, t, i) - getobs(qf, t))*(1-getprob(qf, i))
-            else
-                loss[i] += (getobs(qf, t) - getpred(qf, t, i))*getprob(qf, i)
-            end
+            error = Float64(getobs(qf, t)) - Float64(getpred(qf, t, i))
+            loss[i] += error < 0 ? -error*(1 - p) : error*p
         end
     end
     loss /= length(qf)

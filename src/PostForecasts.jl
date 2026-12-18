@@ -37,7 +37,7 @@ using NLopt
 using ForwardDiff
 using LinearAlgebra
 using SpecialFunctions: erf, erfinv
-using Statistics: mean, median, quantile
+using Statistics: mean, median, median!, quantile
 
 include(joinpath("models", "cp.jl"))
 include(joinpath("models", "idr.jl"))
