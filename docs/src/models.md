@@ -1,9 +1,11 @@
 # Models
-**PostForecasts.jl** currently provides four models for handling postprocessing of point predictions into probabilistic forecasts: 
+**PostForecasts.jl** provides several model families for turning point predictions into probabilistic forecasts.
+
 - Normal error distribution
 - Conformal Prediction (and Historical Simulation)
 - Isotonic Distributional Regression
 - Quantile Regression
+- GARCH
 
 Every model belongs to the `PostModel` supertype. Models that work exclusively with a single point forecast as a regressor are of type `UniPostModel`, while models that support multiple regressors are of type `MultiPostModel`.
 
@@ -33,7 +35,7 @@ $\hat{q}_{\tau|\hat{y}} = \hat{y} - \mathbf{1}_{\{\tau < 0.5\}} Q_{1 - 2\tau}(\l
 
 where $Q_{\alpha}(\lambda)$ is the $\alpha$-th sample quantile of non-conformity scores from the training window. Although the intervals in the form of $[\hat{y} - Q_{\alpha}(\lambda), \hat{y} +Q_{\alpha}(\lambda)]$ are valid $\alpha$ prediction intervals without any requirements on the underlying distribution, translating them into quantiles requires the assumption of symmetrically distributed errors.
 
-However, it is also possible to use conformal prediction to obtain non-symmetric distributions, by using non-absolute errors $\lambda_i := \hat{y}_i - y_i$. Then, in the prediction step $\tau$-th quantile conditional on $\hat{y_t}$ is computed as:
+However, it is also possible to use conformal prediction to obtain non-symmetric distributions, by using signed errors $\lambda_i := y_i - \hat{y}_i$. Then, in the prediction step $\tau$-th quantile conditional on $\hat{y_t}$ is computed as:
 
 $\hat{q}_{\tau|\hat{y}} = \hat{y} + Q_{\tau}(\lambda),$
 
@@ -43,6 +45,36 @@ the method that predates conformal prediction and is widely known as Historical 
 CP
 getscores
 ```
+
+### Sample quantile methods
+
+Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibration scores. The setting also applies to `point2quant` with `:cp` or `:hs` and to `conformalize` and `conformalize!`.
+
+| `:sample_quantile` | Computation |
+| --- | --- |
+| `:interp` (default) | Linearly interpolates between sorted scores using Julia's `Statistics.quantile`. The `:quantile_alpha` and `:quantile_beta` hyperparameters control the interpolation and both default to `1.0`. |
+| `:emp` | Selects sorted scores by rank, using a small sample correction. |
+
+For `:emp`, let `n` be the number of sorted calibration scores and `p` the requested forecast quantile level. Ranks are one-based and clamped to `1:n`. Both modes treat probabilities approximately equal to `0.5` as the midpoint.
+
+- With absolute scores (`:cp`), use `ceil((n + 1) * abs(2p - 1))`. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
+- With signed scores (`:hs`, `conformalize`, and `conformalize!`), add the score at rank `floor((n - 1) * p)` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median.
+
+```julia
+using PostForecasts
+
+# Use interpolation with the package defaults.
+set_hyperparam(:sample_quantile, :interp)
+set_hyperparam(:quantile_alpha, 1.0)
+set_hyperparam(:quantile_beta, 1.0)
+interpolated_cp = CP(100)
+
+# Use rank-based quantiles with signed scores for historical simulation.
+set_hyperparam(:sample_quantile, :emp)
+empirical_hs = CP(100; abs=false)
+```
+
+These settings are package-wide. Each `CP` instance captures them when constructed, so set them before creating a model or calling `point2quant`, `conformalize`, or `conformalize!`. Use [`get_hyperparam`](@ref) to inspect the current settings.
 
 ## Isotonic distributional regression
 Isotonic Distributional Regression [(IDR; Henzi et al., 2021)](https://doi.org/10.1111/rssb.12450) has been recently introduced as a novel nonparametric method for estimating distributions that are isotonic in the regressed variable, which means that the quantiles of such distributions are non-decreasing w.r.t the regressor. In the training step, $n$ observations $(\hat{y}_i, y_i)_{i \in \text{training window}}$ are first sorted to be ascending in $\hat{y}_i$. Then, $n$ conditional distributions $\hat{F_i}(z) = \hat{F}(z|x_i)$ are obtained by solving the following min-max problem via abridged pool-adjacent-violators algorithm:
@@ -92,43 +124,45 @@ iQR
 ### Lasso quantile regression
 ```@docs
 LassoQR
+getlambdas
 ```
 
 ### Smoothed quantile regression
 ```@docs
 SQR
+iSQR
 ```
 
 ## Generalized Autoregressive Conditional Heteroskedasticity
 Generalized Autoregressive Conditional Heteroskedasticity [(GARCH; Bollerslev, 1986)](https://doi.org/10.1016/0304-4076(86)90063-1) is a seminal model for modeling time-varying volatility in financial markets. **PostForecasts.jl** implements GARCH(1,1) specification, given by:
 
-$$\hat{\sigma}^2_{t}=\alpha\varepsilon^2_{t-1}+\beta\hat{\sigma}^2_{t-1}+\omega,$$
+$$\hat{\sigma}^2_{t}=\alpha\hat{\sigma}^2_{t-1}+\beta\varepsilon^2_{t-1}+\omega,$$
 
 where $\hat{\sigma}^2_{t}$ is the conditional prediction error variance at time $t$, $\varepsilon_{t-1}$ is the forecast error at the previous time step and $\alpha$, $\beta$ and $\omega$ are the model parameters. 
 
-Parameters are estimated via maximum likelihood, assuming the standardized forecast errors follow a normal distribution, $\varepsilon_t \sim \mathcal{N}(0, \hat{\sigma}^2_t)$. To reduce computational cost and improve estimation robustness against model misspecification, the asymptotic variance $\omega$ is determined using volatility targeting: 
+Parameters are estimated by maximum likelihood under the assumption that forecast errors are conditionally normal, $\varepsilon_t \sim \mathcal{N}(0, \hat{\sigma}^2_t)$. The variance intercept $\omega$ is set by volatility targeting.
 
 $$\omega=\bar{\sigma}^2(1-\alpha-\beta),$$
 
-where $\bar{\sigma}$ is the sample standard deviation of the forecast errors in the calibration window.
+Here $\bar{\sigma}^2$ is the mean squared forecast error in the calibration window.
 
 Optimization is handled with the `NLopt` library, the default algorithm is set by the hyperparameter `:garch_solver`, see [NLopt docs](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/#mma-method-of-moving-asymptotes-and-ccsa) for details.
 
 
 
 ### Multi-Step-Ahead Forecasting
-For multi-step-ahead volatility forecasting, when he future error $\varepsilon_{t}$ is unknown, the model replaces its squared value with its conditional expectation, $\mathbb{E}[\varepsilon^2_{t}]=\hat{\sigma}^2_{t}$, leading to the multi-step formula:
+When the error $\varepsilon_t$ is still unknown, the model uses its conditional second moment, $\mathbb{E}[\varepsilon_t^2]=\hat{\sigma}_t^2$, to forecast the variance one step ahead.
 
-$$\hat{\sigma}^2_{i,t+1}=(\alpha+\beta)\hat{\sigma}^2_{t} + \omega$$
+$$\hat{\sigma}^2_{t+1}=(\alpha+\beta)\hat{\sigma}^2_{t} + \omega$$
+
+When calling `predict` directly, call [`advance!`](@ref) between forecast horizons to apply this update. `point2quant` advances the model automatically between time steps and refits it on the requested schedule.
 
 ### Quantile Forecasts
-The quantile forecasts can be generated in three different approaches, depending on two keyword argumnents of the `GARCH` constructor, `filter` and `abs`. 
+The `filter` and `abs` keywords select how GARCH converts forecast error volatility into quantiles.
 
-- `filter=false` (default): the quantile forecasts are generated from the $\mathcal{N}(0, \hat{\sigma}^2_t)$
-
-- `filter=false` and `abs=false`: the quantile forecasts are derived from the empirical distribution of forecast errors standardized by the estimated time-varying volatility and then scaled by $\hat{\sigma}_t$ (you can think of this as a hybrid of GARCH and HS)
-
-- `filter=false` and `abs=true`: the quantile forecasts are derived from the empriical distribution of absolute forecast errors standardized by the estimated time-varying volatility and then scaled by $\hat{\sigma}_t$ (you can think of this as a hybrid of GARCH and CP)
+- `filter=false` (default, `:garch`) adds quantiles of $\mathcal{N}(0, \hat{\sigma}^2_t)$ to the point forecast.
+- `filter=true, abs=false` (`:fhs`) uses empirical quantiles of signed standardized forecast errors, scales them by $\hat{\sigma}_t$, and adds them to the point forecast.
+- `filter=true, abs=true` (`:sfhs`) uses empirical quantiles of absolute standardized forecast errors to form symmetric quantiles around the point forecast, scaled by $\hat{\sigma}_t$.
 
 ```@docs
 GARCH
@@ -140,4 +174,5 @@ getparams
 train
 predict
 predict!
+advance!
 ```

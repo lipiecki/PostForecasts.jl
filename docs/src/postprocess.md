@@ -3,6 +3,8 @@
 ## From point to probabilistic forecasts
 Building probabilistic forecasts from point predictions is the core functionality of **PostForecasts.jl**. The function `point2quant` turns `PointForecasts` into `QuantForecasts`, allowing to easily postprocess point predictions using a selected method, length of the training window and retraining frequency. See [Models](models.md#Models) for details on the available postprocessing methods.
 
+For example, with `retrain = 7`, the first seven forecasts use the model fitted before the first step. Observations from those seven steps enter the training window when the model is recalibrated before the eight forecast.
+
 ```@docs
 point2quant
 ```
@@ -14,3 +16,5 @@ Apart from postprocessing point forecasts, the package offers postprocessing of 
 conformalize
 conformalize!
 ```
+
+See [Sample quantile methods](models.md#Sample-quantile-methods) for the available estimators and their hyperparameters.

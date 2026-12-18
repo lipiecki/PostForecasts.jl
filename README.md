@@ -30,6 +30,8 @@ The package provides interface to several models for probabilistic forecasting:
 - `IDR`: Isotonic Distributional Regression
 - `QR`: Quantile Regression (including Isotonic Quantile Regression)
 - `LassoQR`: Lasso-estimated Quantile Regression
+- `SQR` and `iSQR` for smoothed and isotonic smoothed quantile regression
+- `GARCH` for time-varying forecast error volatility
 
 All the models belong to the `PostModel` supertype. They have corresponding `train(m, X, Y)` methods for calibrating a model `m` to inputs `X` and targets `Y`, and `predict(m, input, quantiles)` methods that yield the specified `quantiles` of the predictive distribution from `m` conditional on `input`.
 
