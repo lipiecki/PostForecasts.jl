@@ -48,6 +48,7 @@
         @test viewpred(qf2) == pred
         @test viewobs(qf2) == obs
         @test viewid(qf2) == id
+        @test eltype(viewprob(qf2)) === Float64
         @test viewprob(qf2) == prob
 
         qf2 = loadquantf(filepath)
@@ -56,6 +57,7 @@
         @test viewpred(qf2) == pred
         @test viewobs(qf2) == obs
         @test viewid(qf2) == id
+        @test eltype(viewprob(qf2)) === Float64
         @test viewprob(qf2) == prob
     end
 end

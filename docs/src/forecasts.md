@@ -7,7 +7,7 @@ In **PostForecasts.jl**, `Forecasts` is the common supertype of `PointForecasts`
 PointForecasts
 ```
 ## QuantForecasts
-`QuantForecasts` is a type designed for storing the series of probabilistic `pred`ictions, represented as quantiles of predictive distribution corresponding to `prob`ability levels, along with the `obs`ervations and `id`entifiers (timestamps). The package provides functions for computing probabilstic forecasts from `PointForecasts` objects, averaging distributions across quantiles or probabilities, and evaluating probabilistic forecasts.
+`QuantForecasts` is a type designed for storing the series of probabilistic `pred`ictions, represented as quantiles of predictive distribution corresponding to `prob`ability levels, along with the `obs`ervations and `id`entifiers (timestamps). Probability levels are stored as `Float64` independently of the precision of the predictions and observations. The package provides functions for computing probabilistic forecasts from `PointForecasts` objects, averaging distributions across quantiles or probabilities, and evaluating probabilistic forecasts.
 ```@docs
 QuantForecasts
 ```

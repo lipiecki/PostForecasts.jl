@@ -68,39 +68,36 @@ The function `paverage` can also be called by passing `QuantForecasts` objects a
 
 If `quantiles` argument is not provided, the function will default to the quantiles of the first `QuantForecasts` in `qfs`.
 """
-paverage(qfs::AbstractVector{<:QuantForecasts}; quantiles=getprob(first(qfs))) = paverage(qfs, quantiles)
+paverage(qfs::AbstractVector{<:QuantForecasts}; quantiles=viewprob(first(qfs))) = paverage(qfs, quantiles)
 
-function paverage(qfs::QuantForecasts...; quantiles=getprob(first(qfs)))
+function paverage(qfs::QuantForecasts...; quantiles=viewprob(first(qfs)))
     paverage(collect(qfs); quantiles)
 end
 
 function paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractVector{<:AbstractFloat})
     checkmatch(qfs)
-    issorted(quantiles) || throw(ArgumentError("`quantiles` vector has to be sorted"))
-    (quantiles[begin] > 0.0 && quantiles[end] < 1.0) || throw(ArgumentError("elements of `quantiles` must belong to an open (0, 1) interval"))
     F = _average_type(qfs)
-    prob = Vector{F}(quantiles)
+    prob = _quantile_levels(quantiles)
     pred = Matrix{F}(undef, length(qfs[begin]), length(prob))
     y = Vector{F}(undef, sum(npred(qf) for qf in qfs))
-    T = promote_type(F, Float64)
-    Δcdf = Vector{T}(undef, length(y))
+    Δcdf = Vector{Float64}(undef, length(y))
     for t in eachindex(qfs[begin])
         i = 1
         for qf in qfs
             for j in 1:npred(qf)
                 y[i] = getpred(qf, t, j)
-                Δcdf[i] = T(getprob(qf, j)) - (j > 1 ? T(getprob(qf, j-1)) : zero(T))
+                Δcdf[i] = getprob(qf, j) - (j > 1 ? getprob(qf, j-1) : 0.0)
                 i += 1
             end
         end
         Δcdf ./= length(qfs)
         i = 1
-        cdf = zero(T)
+        cdf = 0.0
         ỹ = F(-Inf)
         for j in sortperm(y)
             cdf += Δcdf[j]
             ỹ = y[j]
-            while cdf >= prob[i] || cdf ≈ T(prob[i])
+            while cdf >= prob[i] || cdf ≈ prob[i]
                 pred[t, i] = ỹ
                 i == lastindex(prob) && @goto loopend
                 i += 1
@@ -111,15 +108,15 @@ function paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractVect
     end
     return QuantForecasts(
         pred,
-        getobs(qfs[begin]),
-        getid(qfs[begin]),
+        viewobs(qfs[begin]),
+        viewid(qfs[begin]),
         prob
     )
 end
 
 paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractFloat) = paverage(qfs, [quantiles])
 
-paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::Integer) = paverage(qfs, equidistant(quantiles, _average_type(qfs)))
+paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::Integer) = paverage(qfs, equidistant(quantiles))
 
 """
     qaverage(qfs::AbstractVector{<:QuantForecasts})

@@ -1,16 +1,6 @@
 # helper functions that are not exported with the package, intended for internal use, may lack argument validation
 
-"""
-    equidistant(n::Integer, f::Type{F}=Float64) where {F<:AbstractFloat}
-Return a `Vector{F}` of `n` equidistant quantile levels.
-"""
-function equidistant(n::Integer, type::Type{F}=Float64) where {F<:AbstractFloat}
-    res = Vector{F}(undef, n)
-    for i in 1:n
-        res[i] = i/(n+1)
-    end
-    return res
-end
+equidistant(n::Integer) = (1:n) ./ (n + 1)
 
 """
     isunique(X::Vector{<:Integer})
@@ -27,6 +17,18 @@ function isunique(X::AbstractVector{<:Integer})
     end
     return true
 end
+
+function _check_levels(prob)
+    isempty(prob) && throw(ArgumentError("provide at least one quantile level"))
+    issorted(prob) || throw(ArgumentError("quantile levels must be sorted"))
+    0 < first(prob) && last(prob) < 1 || throw(ArgumentError("quantile levels must be in (0, 1)"))
+    return prob
+end
+
+_quantile_levels(prob) = _check_levels(Vector{Float64}(prob))
+
+_floatdata(x::AbstractArray{Float64}) = x
+_floatdata(x::AbstractArray{<:Real}) = Float64.(x)
 
 function _check_window(n::Integer)
     n >= 2 || throw(ArgumentError("the training window must contain at least two observations"))

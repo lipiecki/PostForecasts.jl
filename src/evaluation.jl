@@ -89,8 +89,8 @@ Approximate Continuous Ranked Probability Score using the Pinball Loss of quanti
 ## Note
 For an accurate approximation, use a dense grid of quantile levels `i / (n + 1)` for `i in 1:n`.
 """
-function crps(qf::QuantForecasts{F, I}) where {F, I}
-    all(equidistant(npred(qf), F) .≈ viewprob(qf)) || @warn "improper CRPS approximation: quantile grid of `qf` is not uniform"
+function crps(qf::QuantForecasts)
+    all(equidistant(npred(qf)) .≈ viewprob(qf)) || @warn "improper CRPS approximation: quantile grid of `qf` is not uniform"
     return 2mean(pinball(qf))
 end
 

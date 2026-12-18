@@ -36,7 +36,7 @@ Create `QuantForecasts{F, I}` for storing the series of probabilistic `pred`icti
 
 The shape of `pred` should be such that `pred[t, i]` is the prediction for time `t` of the `prob[i]`-quantile.
 
-`pred` is a floating-point matrix or, for a single quantile, a floating-point vector with an explicit `prob`. `obs` is a floating-point vector. `prob` is a floating-point scalar or vector. The constructor promotes the floating-point inputs to a common element type.
+`pred` is a floating-point matrix or, for a single quantile, a floating-point vector with an explicit `prob`. `obs` is a floating-point vector. `prob` is a floating-point scalar or vector. The constructor promotes `pred` and `obs` to a common element type and stores probabilities as `Float64`.
 
 If `id` is not provided, it will default to `1:length(obs)`.
 If `prob` is not provided, it will default to `size(pred, 2)` equidistant quantiles.
@@ -45,32 +45,26 @@ struct QuantForecasts{F<:AbstractFloat, I<:Integer} <: Forecasts{F, I}
     pred::Matrix{F}
     obs::Vector{F}
     id::Vector{I}
-    prob::Vector{F}
+    prob::Vector{Float64}
 
-    function QuantForecasts(pred::Matrix{F1}, obs::Vector{F2}, id::Vector{I}, prob::Vector{F3}) where {F1<:AbstractFloat, F2<:AbstractFloat, F3<:AbstractFloat, I<:Integer}
+    function QuantForecasts(pred::AbstractMatrix{F1}, obs::AbstractVector{F2}, id::AbstractVector{I}, prob::AbstractVector{<:AbstractFloat}) where {F1<:AbstractFloat, F2<:AbstractFloat, I<:Integer}
         size(pred, 1) == length(obs) || throw(ArgumentError("size of `pred` is $(size(pred)) while length of `obs` is $(length(obs))"))
         size(pred, 1) == length(id) || throw(ArgumentError("size of `pred` is $(size(pred)) while length of `id` is $(length(id))"))
         size(pred, 2) == length(prob) || throw(ArgumentError("size of `pred` is $(size(pred)) while length of `prob` is $(length(prob))"))
-        issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
-        (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
+        levels = _quantile_levels(prob)
         isunique(id) || throw(ArgumentError("`id` must contain only unique elements"))
         for t in eachindex(@view(pred[:, begin]))
             if !issorted(@view(pred[t, :]))
                 throw(ArgumentError("quantile `pred` passed to the constructor are decreasing"))
             end
         end
-        F = promote_type(F1, F2, F3)
-        new{F, I}(Matrix{F}(pred), Vector{F}(obs), Vector{I}(id), Vector{F}(prob))
+        F = promote_type(F1, F2)
+        new{F, I}(Matrix{F}(pred), Vector{F}(obs), Vector{I}(id), levels)
     end    
 end
 
-function QuantForecasts(pred::AbstractMatrix{F1}, obs::AbstractVector{F2}, id::AbstractVector{I}, prob::AbstractVector{F3}) where {F1<:AbstractFloat, F2<:AbstractFloat, F3<:AbstractFloat, I<:Integer}
-    F = promote_type(F1, F2, F3)
-    QuantForecasts(Matrix{F}(pred), Vector{F}(obs), Vector{I}(id), Vector{F}(prob))
-end
-
 QuantForecasts(pred::AbstractMatrix{F1}, obs::AbstractVector{F2}, id::AbstractVector{<:Integer}) where {F1<:AbstractFloat, F2<:AbstractFloat} =
-    QuantForecasts(pred, obs, id, equidistant(size(pred, 2), promote_type(F1, F2)))
+    QuantForecasts(pred, obs, id, equidistant(size(pred, 2)))
 
 QuantForecasts(pred::AbstractVector{<:AbstractFloat}, obs::AbstractVector{<:AbstractFloat}, id::AbstractVector{<:Integer}, prob::AbstractVector{<:AbstractFloat}) =
     QuantForecasts(reshape(pred, length(pred), 1), obs, id, prob)
@@ -144,7 +138,7 @@ end
 Return the index of `f`, for which the element of field `id` equals `i`.
 """
 function findindex(f::Forecasts, i::Integer)
-    t = findfirst(f.id .== i) 
+    t = findfirst(==(i), f.id)
     isnothing(t) && throw(error("field `id` of the provided series does not contain '$(i)'"))
     return t
 end

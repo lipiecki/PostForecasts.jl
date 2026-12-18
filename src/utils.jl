@@ -58,13 +58,13 @@ function checkmatch(fs::AbstractVector{T}; checkpred::Bool=false) where T<:Union
         length(first) == length(next) || throw(ArgumentError("Forecasts objects have different lengths"))
         if checkpred
             if T <: QuantForecasts
-                (npred(first) == npred(next) && all(first.prob .≈ next.prob)) || throw(ArgumentError("Forecasts objects have different quantile levels"))
+                (npred(first) == npred(next) && first.prob == next.prob) || throw(ArgumentError("Forecasts objects have different quantile levels"))
             else
                 npred(first) == npred(next) || throw(ArgumentError("Forecasts objects have different sizes of forecast pools"))
             end
         end
-        all(first.obs .≈ next.obs) || throw(ArgumentError("Forecasts objects have incompatible `obs`ervations"))
-        all(first.id .≈ next.id) || throw(ArgumentError("Forecasts objects have incompatible `id`entifiers"))
+        all(isapprox.(first.obs, next.obs; rtol=sqrt(eps(Float64)))) || throw(ArgumentError("Forecasts objects have incompatible `obs`ervations"))
+        first.id == next.id || throw(ArgumentError("Forecasts objects have incompatible `id`entifiers"))
         nextstatepair = iterate(fs, state)
     end
     return true
