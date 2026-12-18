@@ -157,7 +157,7 @@ end
             for n in (4, 9, 49, 99, 100)
                 model = CP(F, n)
                 train(model, zeros(F, n), F.(1:n))
-                # Compute the reference ranks using exact integer percentiles.
+
                 expected = [sign(i - 50) * min(n, cld(abs(2i - 100) * (n + 1), 100)) for i in 1:99]
                 @test predict(model, zero(F), levels) == expected
             end

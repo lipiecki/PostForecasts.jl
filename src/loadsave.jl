@@ -1,12 +1,9 @@
 """
     loaddata(dataset::Union{Symbol, AbstractString})
-Create a `PointForecasts` object from the `dataset` provided with the package, availabe options include:
-- `epexH`, where `H` is an integer between 1 and 24
-- `pangu'H'u10`, where `H` is an integer between 0 and 186, divisible by 6.
-- `pangu'H'v10`, where `H` is an integer between 0 and 186, divisible by 6.
-- `pangu'H't2m`, where `H` is an integer between 0 and 186, divisible by 6.
-- `pangu'H't850`, where `H` is an integer between 0 and 186, divisible by 6.
-- `pangu'H'z500`, where `H` is an integer between 0 and 186, divisible by 6.
+Create a `PointForecasts` object from a bundled dataset. Pass the dataset name as a symbol or a string.
+
+- For EPEX, append the hour (1 to 24) to `epex`, for example `:epex20`.
+- For PANGU, append the lead time in hours (`0:6:186`) and the variable name (`u10`, `v10`, `t2m`, `t850` or `z500`) to `pangu`, for example `:pangu24u10` or `"pangu24u10"`.
 
 Details of the datasets are available in documentation.
 """

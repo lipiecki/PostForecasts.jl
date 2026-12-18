@@ -9,7 +9,7 @@ Helper function that dispatches the model based on the model name passed as `Val
 - `getmodel([type,] Val(:sqr), n, m, prob)` for smoothed quantile regression
 - `getmodel([type,] Val(:isqr), n, m, prob)` for isotonic smoothed quantile regression
 - `getmodel([type,] Val(:cp), n)` for Conformal Prediction
-- `getmodel([type,] Val(:hs), n)` for Conformal Prediction Prediction with non-symmetric errors (a.k.a. Historical Simulation)
+- `getmodel([type,] Val(:hs), n)` for Conformal Prediction with non-symmetric errors (a.k.a. Historical Simulation)
 - `getmodel([type,] Val(:idr), n, m)` for Isotonic Distributional Regression
 - `getmodel([type,] Val(:normal))` for Normal distribution of errors
 - `getmodel([type,] Val(:zeronormal))` for Normal distribution of errors with fixed mean equal to 0

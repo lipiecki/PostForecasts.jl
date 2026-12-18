@@ -19,7 +19,7 @@ end
 
 """
     getmean(m::Normal)
-Return the mean of the distribution from model `m`. 
+Return the mean of the forecast error distribution fitted by `m`. Add this value to the point forecast to obtain the predictive mean.
 """
 function getmean(m::Normal)
     return m.μ[]

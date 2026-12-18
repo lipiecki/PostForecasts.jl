@@ -183,7 +183,7 @@ function couple(fs::AbstractVector{<:QuantForecasts})
 end
 
 """
-    decouple(f:<Forecasts})
+    decouple(f::Forecasts)
 Return a vector of `PointForecasts` or `QuantForecasts` objects, where each element contains an individual forecast series from `f`.
 """
 function decouple(f::PointForecasts) 

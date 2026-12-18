@@ -6,7 +6,7 @@ Average the pool of point predictions from `pf`. Return `PointForecasts` contain
 
 ## Methods
 - `average(pf::PointForecasts)` to average the pool of forecasts in `pf`
-- `average(pfs::AbstractVector{<:PointForecasts}` to average all individual forecasts from every `PointForecasts` in `pfs`
+- `average(pfs::AbstractVector{<:PointForecasts})` to average all individual forecasts from every `PointForecasts` in `pfs`
 - calling with multiple `PointForecasts` objects as consecutive arguments, e.g. `average(pf1, pf2, pf3)`, is equivalent to `average([pf1, pf2, pf3])`
 """
 function average(pf::PointForecasts; agg::Symbol=:mean)
@@ -53,7 +53,11 @@ end
 
 """
     paverage(qfs::AbstractVector{<:QuantForecasts}[; quantiles])
-Average probabilistic predictions from `qfs` by averaging the distributions across probability.
+Combine the predictive distributions in `qfs` with equal weights.
+
+At each forecast time, each input assigns its first quantile value a probability mass equal to its level. Each subsequent value receives the difference between consecutive levels. These masses are divided by the number of inputs and accumulated in ascending order of the pooled values.
+
+For each requested level, return the first value where the cumulative probability reaches that level. Levels above the total accumulated probability receive the largest pooled value.
 
 Return `QuantForecasts` containing predictions of specified `quantiles`:
 - `quantiles::AbstractVector{<:AbstractFloat}`: vector of probabilities
@@ -78,7 +82,6 @@ function paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractVect
     prob = Vector{F}(quantiles)
     pred = Matrix{F}(undef, length(qfs[begin]), length(prob))
     y = Vector{F}(undef, sum(npred(qf) for qf in qfs))
-    # Accumulate probabilities at least in Float64 to avoid early threshold crossings.
     T = promote_type(F, Float64)
     Δcdf = Vector{T}(undef, length(y))
     for t in eachindex(qfs[begin])

@@ -35,7 +35,7 @@ end
 
 """
     iQR(args...)
-Creates a `QR` model for isotonic quantile regression, constraining the weights to be non-negative. The arguments `args...` are the same as for `QR`.
+Creates a `QR` model for isotonic quantile regression, with non-negative slopes and an unrestricted intercept. The arguments `args...` are the same as for `QR`.
 """
 function iQR(args...)
     iqr = QR(args...)

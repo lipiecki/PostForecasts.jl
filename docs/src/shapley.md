@@ -19,10 +19,10 @@ $\sum_{i\in N}\Phi_i = v_x(N) - \frac{1}{|N|}\sum_{i \in N}v_x(\{i\}).$
 
 Although $\Phi$ differ from standard Shapley values, they remain to be a fair allocation, in a sense that $\Phi_i > \Phi_j$ iff $v_x(\{i\}) > v_x(\{j\})$ for $N=\{i,j\}$. Furthermore, the properties of symmetry, linearity and null-player also hold for Shapley values $\Phi$.
 
-**PostForecasts.jl** provides `shapley` function that allows to calculate Shapley values for both point and probabilstic forecats using arbitrary averaging method and payoff function. Returned values are averages over the forecasted period.
+The `shapley` function calculates Shapley values for point and probabilistic forecasts using your choice of aggregation and payoff functions.
 
 ```@docs
 shapley
 ```
 
-The function `agg` passed to `shapley` should be of the signature `::Vector{<:Forecasts{T, I} -> ::Forecasts{T, I}}` and `payoff` function: `::Forecasts{T, I} -> ::Number`.
+The aggregation function `agg(coalition)` takes a vector of forecasts and returns a combined forecast. The payoff function `payoff(forecast)` takes that result and returns a scalar score. Each nonempty coalition is evaluated as `payoff(agg(coalition))`.

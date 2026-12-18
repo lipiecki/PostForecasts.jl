@@ -1,4 +1,4 @@
-# helper functions that are not exported with the package, inteded for internal use, may lack argument validation
+# helper functions that are not exported with the package, intended for internal use, may lack argument validation
 
 """
     equidistant(n::Integer, f::Type{F}=Float64) where {F<:AbstractFloat}
@@ -91,7 +91,6 @@ function _autodiff(f::Function)
     end
 end
 
-# HiGHS requires Float64 even when the forecast model stores Float32 weights.
 function _highs_model()
     model = JuMP.Model(HiGHS.Optimizer, add_bridges=false)
     nthreads = get_hyperparam(:highs_nthreads)

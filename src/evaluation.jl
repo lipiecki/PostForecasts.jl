@@ -65,7 +65,7 @@ Calculate Pinball Loss over all quantiles in `qf`. Return the vector of Pinball 
 See [Gneiting 2011](https://doi.org/10.1016/j.ijforecast.2009.12.015) for more details about Pinball Loss. 
 
 ## Note
-Average Pinball Loss over equidistant quantiles approximates Continuous Ranked Probability Score.
+Twice the mean pinball loss over a dense grid of equally spaced quantile levels approximates the continuous ranked probability score (CRPS).
 """
 function pinball(qf::QuantForecasts)
     loss = zeros(npred(qf))
@@ -87,7 +87,7 @@ end
 Approximate Continuous Ranked Probability Score using the Pinball Loss of quantile forecasts in `qf`, with `2mean(pinball(qf))`.
 
 ## Note
-Approximating CRPS with the average Pinball Loss requires a dense grid of equidistant quantiles.
+For an accurate approximation, use a dense grid of quantile levels `i / (n + 1)` for `i in 1:n`.
 """
 function crps(qf::QuantForecasts{F, I}) where {F, I}
     all(equidistant(npred(qf), F) .≈ viewprob(qf)) || @warn "improper CRPS approximation: quantile grid of `qf` is not uniform"
