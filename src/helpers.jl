@@ -115,7 +115,9 @@ function _sample_quantile_generator(absolute::Bool)::Function
             return function (x::AbstractVector{<:Number}, p::AbstractFloat)
                 p ≈ 0.5 && return zero(eltype(x))
                 n = length(x)
-                rank = Int(ceil(abs(2p - 1) * (n + 1)))
+                r = abs(2p - 1) * (n + 1)
+                tolerance = eps(one(p)) * (n + 1)
+                rank = r - floor(r) <= tolerance ? floor(Int, r) : ceil(Int, r)
                 rank = clamp(rank, 1, n)
                 return p < 0.5 ? -x[rank] : x[rank]
             end
@@ -123,10 +125,10 @@ function _sample_quantile_generator(absolute::Bool)::Function
             return function (x::AbstractVector{<:Number}, p::AbstractFloat)
                 n = length(x)
                 p ≈ 0.5 && return median(x)
+                upper = (n + 1) * (p < 0.5 ? 1 - p : p)
+                rank = ceil(Int, isinteger(upper) ? upper : prevfloat(upper))
                 if p < 0.5
-                    rank = ceil(n - floor(Int, (n + 1) * (1-p)))
-                else
-                    rank = ceil(Int, (n + 1) * p)
+                    rank = n + 1 - rank
                 end
                 return x[clamp(rank, 1, n)]
             end

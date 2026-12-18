@@ -59,8 +59,10 @@ Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibr
 
 For `:emp`, let `n` be the number of sorted calibration scores and `p` the requested forecast quantile level. Ranks are one-based and clamped to `1:n`. Both modes treat probabilities approximately equal to `0.5` as the midpoint.
 
-- With absolute scores (`:cp`), use `ceil((n + 1) * abs(2p - 1))`. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
-- With signed scores (`:hs`, `conformalize`, and `conformalize!`), add the score at rank `floor((n - 1) * p)` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median.
+- With absolute scores (`:cp`), use `ceil((n + 1) * abs(2p - 1))`. Before rounding up, treat values within `(n + 1) * eps(one(p))` above an integer as that integer to avoid rounding errors at rank boundaries. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
+- With signed scores (`CP(n; abs=false)`, `:hs`, `conformalize`, and `conformalize!`), add the score at rank `n + 1 - ceil((n + 1) * (1 - p))` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median. To account for floating-point rounding, a value one representable step above an integer is treated as that integer before applying `ceil`.
+
+Complementary levels select mirrored ranks, so signed scores symmetric about zero give symmetric corrections around the point forecast. For example, with scores `-3:3`, the levels `0.25` and `0.75` select ranks 2 and 6, giving corrections of `-2` and `+2`.
 
 ```julia
 using PostForecasts
