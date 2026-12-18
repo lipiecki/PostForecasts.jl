@@ -2,6 +2,10 @@
     SQR([type::Type{F}=Float64,] n::Integer, r::Integer, prob::Union{AbstractFloat, AbstractVector{<:AbstractFloat}}; kwargs...) where {F<:AbstractFloat}
 Creates a `SQR{F}<:MultiPostModel{F}<:PostModel{F}` model for smoothed quantile regression to be trained on `n` observations with `r` forecasts (regressors), fitting quantiles at probabilities specified by `prob`.
 
+Training requires at least two observations. SQR retains the initial quantile regression fit when
+the smoothing bandwidth is negligible. If smoothing stops before convergence, training warns
+and uses the returned coefficients. If any coefficient is NaN, training warns and retains the initial QR fit.
+
 ## Optional keyword arguments
 - `abstol::Float64` specifies the absolute tolerance for the optimization algorithm. The default value is set by the hyperparameter `:abstol`.
 - `reltol::Float64` specifies the relative tolerance for the optimization algorithm. The default value is set by the hyperparameter `:reltol`.
@@ -67,8 +71,8 @@ struct SQR{F<:AbstractFloat} <: MultiPostModel{F}
 end
 
 """
-    iSQR(args...)
-Creates an isotonic smoothing quantile regression model (see [Lipiecki & Uniejewski (2025)](https://arxiv.org/abs/2507.15079)), constraining the weights to be non-negative. The arguments `args...` are the same as for `SQR`.
+    iSQR([type,] n, r, prob)
+Create an isotonic smoothed quantile regression model with nonnegative regressor weights and an unrestricted intercept. The positional arguments are the same as for `SQR`. See [Lipiecki & Uniejewski (2025)](https://arxiv.org/abs/2507.15079).
 """
 function iSQR(args...)
     isqr = SQR(args...)
@@ -107,13 +111,13 @@ end
 function _train(m::SQR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
     H, h = m.H, m.h
     n, d = ndims(X) > 1 ? size(X) : (length(X), 1)
-    for i in 1:d
-        m.zmean[i] = mean(@views(X[:, i]))
-        m.zstd[i] = sqrt(sum(abs2, @views(X[:, i]) .- m.zmean[i])/(n-1))
+    _standardization_params!(m, X, Y)
+    if iszero(m.zstd[end])
+        fill!(m.W, 0)
+        return nothing
     end
+
     d += 1 # for the intercept
-    m.zmean[end] = mean(Y)
-    m.zstd[end] = sqrt(sum(abs2, Y .- m.zmean[end])/(n-1))
     targets = (Y .- m.zmean[end]) ./ m.zstd[end]
     fill!(H, 0.0)
     fill!(h, 0.0)
@@ -140,7 +144,10 @@ function _train(m::SQR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Numbe
         end
         @objective(m.lpmodel, Min, sum(h.*x))
         JuMP.optimize!(m.lpmodel)
-        m.solutions .= JuMP.value(x)
+        JuMP.is_solved_and_feasible(m.lpmodel) ||
+            error("SQR failed to fit quantile $α ($(JuMP.termination_status(m.lpmodel)))")
+        m.solutions .= JuMP.value.(x)
+        all(isfinite, m.solutions) || error("SQR obtained a non-finite solution for quantile $α")
         for i in 1:d
             m.W[i, p] = m.solutions[i]
         end
@@ -155,13 +162,14 @@ function _train(m::SQR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Numbe
             (quantile(m.residuals, 0.75) - quantile(m.residuals, 0.25))/1.34898
         )
         bandwidth = 0.9*sigma_res*n^(-0.2)
+        bandwidth <= sqrt(eps(eltype(m.W))) && continue
         f(u) = _objective_sqr(u, m.prob[p], bandwidth, @views(H[:, 1:d-1]), targets)
         foreach(i -> m.params[i] = max(m.opt.lower_bounds[i] + m.opt.xtol_abs[i], m.W[i, p]), 1:d)
         NLopt.min_objective!(m.opt, _autodiff(f))
-        _, _, ret = NLopt.optimize!(m.opt, m.params)
-        _nlopt_check_success(ret, m.params)
-        m.W[:, p] .= m.params
+        loss, _, ret = NLopt.optimize!(m.opt, m.params)
+        _apply_nlopt_result!(view(m.W, :, p), m.params, ret, loss, :SQR; quantile=α)
     end
+    _zero_constant_weights!(m)
     return nothing
 end
 

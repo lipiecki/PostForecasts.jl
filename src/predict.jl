@@ -1,13 +1,13 @@
 """
-    predict(m, input, quantiles)
-Predict the specified `quantiles` of the predictive distribution from model `m::PostModel{F}` conditional on `input`.
+    predict(m, input[, quantiles])
+Predict quantiles of the predictive distribution from model `m::PostModel{F}` conditional on `input`.
 
 ## Argument types 
 - `input` can be of type `Number` or `AbstractVector{<:Number}`
 - `quantiles` can be of type `AbstractFloat` (to return a single prediction) or `AbstractVector{<:AbstractFloat}` (to return a vector of predictions)
 
 ## Note
-For `m::QR`, omitting `quantiles` argument defaults to using all levels specified in model `m`, which is recommended. Calling `predict(m::QR, input, quantiles)` will first match each quantile to the levels specified in `m`, leading to worse performance. The quantile predictions from `QR` are sorted to avoid crossing (sorting only includes the levels for which `predict` was called).
+For `QR`, `LassoQR`, and `SQR`, omit `quantiles` to use all fitted levels. If you supply `quantiles`, each level must match a fitted level. The returned vector of predictions is sorted to avoid quantile crossing.
 """
 function predict(m::UniPostModel{F}, input::Number, quantiles::AbstractFloat)::F where {F<:AbstractFloat}
     Base.require_one_based_indexing(quantiles)
@@ -78,7 +78,7 @@ function predict(m::Union{QR{F}, LassoQR{F}, SQR{F}}, input::Number)::Vector{F} 
 end
 
 """
-    predict!(m, output, input, quantiles)
+    predict!(m, output, input[, quantiles])
 In-place version of `predict` that stores the results in the `output::AbstractVector{<:AbstractFloat}` vector.
 
 ## Argument types 
@@ -86,7 +86,7 @@ In-place version of `predict` that stores the results in the `output::AbstractVe
 - `quantiles` needs to be of type `AbstractVector{<:AbstractFloat}`
 
 ## Note
-For `m::QR`, `quantiles` argument is **ignored** and can be ommited in the function call. The quantile predictions from `QR` are automatically sorted to avoid crossing.
+For `QR`, `LassoQR`, and `SQR`, `predict!` uses all fitted levels and ignores `quantiles` when supplied. The length of `output` must equal the number of fitted levels. Predictions are sorted to avoid quantile crossing.
 """
 function predict!(m::UniPostModel, output::AbstractVector{<:AbstractFloat}, input::Number, quantiles::AbstractVector{<:AbstractFloat})::Nothing
     Base.require_one_based_indexing(output, quantiles)

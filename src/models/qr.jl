@@ -1,6 +1,7 @@
 """
     QR([type::Type{F}=Float64,] n::Integer, r::Integer, prob::Union{AbstractFloat, AbstractVector{<:AbstractFloat}}) where {F<:AbstractFloat}
 Creates a `QR{F}<:MultiPostModel{F}<:PostModel{F}` model for quantile regression to be trained on `n` observations with `r` forecasts (regressors), fitting quantiles at probabilities specified by `prob`.
+Training raises an error if any quantile lacks a finite, feasible optimal solution.
 """
 struct QR{F<:AbstractFloat} <: MultiPostModel{F}
     prob::Vector{F} # vector of probabilities for which quantile regressions are fitted
@@ -52,15 +53,17 @@ getmodel(::Type{F}, ::Val{:iqr}, params::Vararg) where {F<:AbstractFloat} = iQR(
 matchwindow(m::QR, window::Integer) = size(m.H, 1) == window
 
 """
-    getweights(m::QR)
+    getweights(m::Union{QR, LassoQR, SQR})
 Return a copy of the weight matrix from model `m`.
+
+Each column corresponds to a fitted quantile in the order returned by `getquantprob(m)`. The last row contains the intercepts. For `LassoQR` and `SQR`, the weights are on the standardized scale used for fitting.
 """
 function getweights(m::QR)
     return copy(m.W)
 end
 
 """
-    getquantprob(m::QR)
+    getquantprob(m::Union{QR, LassoQR, SQR})
 Return a copy of the vector of probabilities corresponding to the quantiles from model `m`.
 """
 function getquantprob(m::QR)
@@ -90,6 +93,7 @@ function _train(m::QR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number
     end
     @variable(m.lpmodel, x[i=axes(H, 2)] >= m.bounds[i])
     @constraint(m.lpmodel, [j in 1:n], sum(H[j, i]*x[i] for i in axes(H, 2)) == Y[j])
+    weights = similar(m.W)
     for (p, α) in enumerate(m.prob)
         h[d+1:d+n] .= α
         h[d+n+1:d+2n] .= 1.0 - α
@@ -98,11 +102,14 @@ function _train(m::QR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number
         end
         @objective(m.lpmodel, Min, sum(h.*x))
         JuMP.optimize!(m.lpmodel)
-        m.solutions .= JuMP.value(x)
-        for i in 1:d
-            m.W[i, p] = m.solutions[i]
-        end
+        JuMP.is_solved_and_feasible(m.lpmodel) ||
+            error("QR failed to fit quantile $α ($(JuMP.termination_status(m.lpmodel)))")
+        m.solutions .= JuMP.value.(x)
+        isfinite(JuMP.objective_value(m.lpmodel)) && all(isfinite, m.solutions) ||
+            error("QR obtained a non-finite solution for quantile $α")
+        weights[:, p] .= view(m.solutions, 1:d)
     end
+    copyto!(m.W, weights)
     return nothing
 end
 

@@ -1,9 +1,13 @@
 """
     LassoQR([type::Type{F}=Float64,] n::Integer, r::Integer, prob::Union{AbstractFloat, AbstractVector{<:AbstractFloat}}; kwargs...) where {F<:AbstractFloat}
 Creates a `LassoQR{F}<:MultiPostModel{F}<:PostModel{F}` model for lasso-estimated quantile regression to be trained on `n` observations with `r` forecasts (regressors), fitting quantiles at probabilities specified by `prob`.
-## Optional keyword arguments 
-- `nlambdas::Integer` specifies the number of regularization strength values to be considered in the regularization path. The default value is set by the hyperparameter `:nlambdas`.
-- `minlambda::AbstractFloat` specifies the relative minimum regularization strength. The default value is set by the hyperparameter `:minlambda`.
+
+Training requires at least two observations. If every candidate fails for a quantile, training raises an error.
+A constant response gives a constant forecast with zero penalty.
+
+## Optional keyword arguments
+- `nlambdas::Integer` is the number of candidates in the regularization path and must be positive. The default value is set by the hyperparameter `:nlambdas`.
+- `minlambda::AbstractFloat` is the relative minimum regularization strength. It must be finite and positive, except that `nlambdas=1, minlambda=0.0` fits an unpenalized regression. The default value is set by the hyperparameter `:minlambda`.
 """
 struct LassoQR{F<:AbstractFloat} <: MultiPostModel{F}
     prob::Vector{F} # vector of probabilities for which quantile regressions are fitted
@@ -17,14 +21,21 @@ struct LassoQR{F<:AbstractFloat} <: MultiPostModel{F}
     solutions::Vector{F}
     h::Vector{F}
     H::Matrix{F}
-    lambda_path::Vector{F}
-    minlambda::Base.RefValue{F}
+    lambda_fractions::Vector{F}
     optimal_lambda::Vector{F}
     lpmodel::GenericModel{F}
 
     function LassoQR(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat};
         nlambdas::Integer=get_hyperparam(:nlambdas), minlambda::AbstractFloat=get_hyperparam(:minlambda)) where {F<:AbstractFloat}
         _check_window(n)
+        nlambdas >= 1 || throw(ArgumentError("`nlambdas` must be positive"))
+        minimum_fraction = F(minlambda)
+        isfinite(minimum_fraction) && minimum_fraction >= 0 ||
+            throw(ArgumentError("`minlambda` must be finite and non-negative"))
+        nlambdas > 1 && iszero(minimum_fraction) &&
+            throw(ArgumentError("`minlambda` must be positive for a logarithmic path"))
+        fractions = nlambdas == 1 ? [minimum_fraction] :
+            exp.(range(zero(F), log(minimum_fraction), length=nlambdas))
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
         lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)
@@ -38,17 +49,16 @@ struct LassoQR{F<:AbstractFloat} <: MultiPostModel{F}
             Vector{F}(undef, 2(r + 1 + n)),
             Vector{F}(undef, 2(r + 1 + n)),
             Matrix{F}(undef, n, 2(r + 1 + n)),
-            Vector{F}(undef, nlambdas),
-            Base.RefValue{F}(minlambda),
+            fractions,
             Vector{F}(undef, length(prob)),
             lpmodel)
     end
     LassoQR(::Type{F}, n::Integer, r::Integer, prob::AbstractFloat; kwargs...) where {F<:AbstractFloat} = LassoQR(F, n, r, [prob]; kwargs...)
-    LassoQR(n::Integer, r::Integer, prob::Union{AbstractFloat, Vector{<:AbstractFloat}}; kwargs...) = LassoQR(Float64, n, r, prob; kwargs...)
+    LassoQR(n::Integer, r::Integer, prob::Union{AbstractFloat, AbstractVector{<:AbstractFloat}}; kwargs...) = LassoQR(Float64, n, r, prob; kwargs...)
 end
 
 # TODO: remove in 0.1.4
-# compatibility with 0.1.2 begin
+# begin compatibility with 0.1.2
 function _deprecated_lassoqr(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
     @warn "`lambda` argument is deprecated and will be removed in 0.1.4, the lambda path is now constructed automatically, use `nlambdas` and `minlambda` keyword arguments to control the regularization path"
     return LassoQR(F, n, r, prob)
@@ -76,6 +86,10 @@ function getweights(m::LassoQR)
     return copy(m.W)
 end
 
+"""
+    getlambdas(m::LassoQR)
+Return a copy of the regularization strengths selected by BIC after training `m`, in the same order as `getquantprob(m)`.
+"""
 function getlambdas(m::LassoQR)
     return copy(m.optimal_lambda)
 end
@@ -91,16 +105,16 @@ end
 function _train(m::LassoQR{F}, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing where {F<:AbstractFloat}
     H, h = m.H, m.h
     n, d = ndims(X) > 1 ? size(X) : (length(X), 1)
-    for i in 1:d
-        m.zmean[i] = mean(@views(X[:, i]))
-        m.zstd[i] = sqrt(sum(abs2, @views(X[:, i]) .- m.zmean[i])/(n-1))
+    _standardization_params!(m, X, Y)
+    if iszero(m.zstd[end])
+        fill!(m.W, 0)
+        fill!(m.optimal_lambda, 0)
+        return nothing
     end
-    m.zmean[end] = mean(Y)
-    m.zstd[end] = sqrt(sum(abs2, Y .- m.zmean[end])/(n-1))
 
     d += 1 # for the intercept
     fill!(H, 0.0)
-    fill!(h, 0.0)# 
+    fill!(h, 0.0)
     empty!(m.lpmodel)
     for i in 1:n
         H[i, d] = 1.0
@@ -119,6 +133,7 @@ function _train(m::LassoQR{F}, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{
         h[2d+1:2d+n] .= α
         h[2d+n+1:2d+2n] .= 1.0 - α
         bic = Inf
+        selected = false
         
         # construct a regularization path
         maxlambda = -Inf
@@ -135,31 +150,36 @@ function _train(m::LassoQR{F}, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{
             m.solutions[2d] = -q
         end
     
-        if length(m.lambda_path) == 1
-            m.lambda_path[1] = maxlambda*m.minlambda[]
-        else
-            m.lambda_path .= exp.(range(log(maxlambda), log(m.minlambda[]*maxlambda), length=length(m.lambda_path)))
-        end
-
-        for λ in m.lambda_path
+        ncandidates = iszero(maxlambda) ? 1 : length(m.lambda_fractions)
+        for k in 1:ncandidates
+            λ = maxlambda * m.lambda_fractions[k]
+            isfinite(λ) || continue
             h[1:d-1] .= λ
             h[d+1:2d-1] .= λ
             if p > 1
                 foreach(i -> set_start_value(x[i], m.solutions[i]), eachindex(m.solutions))
             end
-            @objective(m.lpmodel, Min, sum(h.*x)) 
+            @objective(m.lpmodel, Min, sum(h.*x))
             JuMP.optimize!(m.lpmodel)
-            current_bic = log(abs(sum(JuMP.value(x[i])*h[i] for i in 2d+1:2d+2n))) + log(d)*(sum(abs(JuMP.value(x[i]-x[d+i])) > eps(zero(F)) for i in 1:d-1)+1)*log(n)/(2n)
+            JuMP.is_solved_and_feasible(m.lpmodel) || continue
+            candidate = JuMP.value.(x)
+            all(isfinite, candidate) || continue
+            loss = abs(sum(candidate[i] * h[i] for i in 2d+1:2d+2n))
+            active = count(i -> abs(candidate[i] - candidate[d+i]) > sqrt(eps(F)), 1:d-1)
+            current_bic = log(loss) + log(d) * (active + 1) * log(n) / (2n)
             if current_bic < bic
+                selected = true
                 bic = current_bic
                 m.optimal_lambda[p] = λ
-                m.solutions .= JuMP.value(x)
+                m.solutions .= candidate
                 for i in 1:d
-                    m.W[i, p] = m.solutions[i] - m.solutions[d+i]
+                    m.W[i, p] = candidate[i] - candidate[d+i]
                 end
             end
         end
+        selected || error("LassoQR found no valid solution for quantile $α")
     end
+    _zero_constant_weights!(m)
     return nothing
 end
 

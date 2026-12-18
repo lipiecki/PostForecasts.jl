@@ -1,4 +1,4 @@
-# helper functions that are not exported with the package, inteded for internal use, lack argument validation
+# helper functions that are not exported with the package, inteded for internal use, may lack argument validation
 
 """
     equidistant(n::Integer, f::Type{F}=Float64) where {F<:AbstractFloat}
@@ -43,6 +43,37 @@ function _forecast_bounds(f::Forecasts, window::Integer, start, stop)
     return first, last
 end
 
+function _standardization_params(x::AbstractVector{<:Number}; zeromean::Bool=false)
+    n = length(x)
+    if !zeromean
+        _check_window(n)
+        if all(==(first(x)), x)
+            μ = float(first(x))
+            return μ, zero(μ)
+        end
+    end
+    μ = zeromean ? zero(eltype(x)) : mean(x)
+    divisor = zeromean ? n : n - 1
+    return μ, sqrt(sum(v -> abs2(v - μ), x) / divisor)
+end
+
+function _standardization_params!(m::Union{LassoQR, SQR}, X, Y)
+    for j in axes(X, 2)
+        μ, σ = _standardization_params(view(X, :, j))
+        m.zmean[j] = μ
+        m.zstd[j] = iszero(σ) ? one(σ) : σ
+    end
+    m.zmean[end], m.zstd[end] = _standardization_params(Y)
+    return nothing
+end
+
+function _zero_constant_weights!(m::Union{LassoQR, SQR})
+    for j in 1:nreg(m)
+        all(iszero, view(m.H, :, j)) && fill!(view(m.W, j, :), 0)
+    end
+    return nothing
+end
+
 function normal_cdf(x::Number)
     return 0.5 * (1 + erf(x / sqrt(2)))
 end
@@ -69,17 +100,16 @@ function _config_solver_threads(model::GenericModel)
     end
 end
 
-function _nlopt_check_success(ret::Symbol, params::Vector{<:Number})::Nothing
-    if ret != :SUCCESS
-        if endswith("$ret", "_REACHED")
-            if ret == :MAXEVAL_REACHED || ret == :MAXTIME_REACHED
-                @warn "NLopt optimization warning: $ret"
-            end
-        else
-            @warn "NLopt optimization failure: $ret"
-        end
+function _apply_nlopt_result!(initial, candidate, ret::Symbol, loss::Real, model::Symbol; quantile=nothing)
+    converged = ret in (:SUCCESS, :STOPVAL_REACHED, :FTOL_REACHED, :XTOL_REACHED)
+    if any(isnan, candidate)
+        @warn "$model optimization returned NaN parameters ($ret), keeping initial parameters" loss quantile
+        return nothing
     end
-    any(isnan, params) && @warn "NLopt optimization returned NaN values"
+    if !converged || !isfinite(loss) || !all(isfinite, candidate)
+        @warn "$model optimization warning ($ret), using returned parameters" loss quantile
+    end
+    copyto!(initial, candidate)
     return nothing
 end
 

@@ -1,6 +1,8 @@
 """
     GARCH([type::Type{F}=Float64,] n::Integer; kwargs...) where {F<:AbstractFloat}
-Creates a `GARCH{F}<:UniPostModel{F}<:PostModel{F}` model for Generalized Autoregressive Conditional Heteroskedasticity model with filtered empirical distribution, trained on `n` observations.
+Create a GARCH(1,1) model for forecasting the conditional variance of point forecast errors using `n` training observations. Quantile forecasts use a normal error distribution by default.
+If optimization stops before convergence, training warns and uses the returned parameters.
+If any parameter is NaN, training warns and uses the initial GARCH parameters instead.
 
 ## Optional keyword arguments
 - `filter::Bool` specifies whether to use filtered empirical distribution of standardized residuals for prediction. The default value is `false`.
@@ -107,22 +109,25 @@ function _forward_pass!(m::GARCH)
 end
 
 function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
-    m.params[1] = (0.9 - 2m.delta) / (1 - 3m.delta)  # alpha = 0.8
-    m.params[2] = (0.8 - m.delta) / (0.9 - 2m.delta) # beta = 0.1
+    params = [(0.9 - 2m.delta) / (1 - 3m.delta), (0.8 - m.delta) / (0.9 - 2m.delta)]
     for i in eachindex(m.errors)
         m.errors[i] = Y[i] - X[i]
     end
-    m.scale[] = sqrt(sum(abs2, m.errors)/length(m.errors))
-    if m.scale[] ≈ 0.0
-        m.scale[] = 0.0
+    _, scale = _standardization_params(m.errors; zeromean=true)
+    isfinite(scale) || throw(ArgumentError("GARCH requires a finite forecast error scale"))
+    if iszero(scale)
+        copyto!(m.params, params)
+        m.scale[] = scale
         m.σ[] = 0.0
         return nothing
     end
-    m.errors .= m.errors./m.scale[]
+    m.errors ./= scale
     f(u) = _objective_garch(u, m.errors, m.delta)
     NLopt.min_objective!(m.opt, _autodiff(f))
-    _, _, ret = NLopt.optimize!(m.opt, m.params)
-    _nlopt_check_success(ret, m.params)
+    loss, candidate, ret = NLopt.optimize(m.opt, params)
+    _apply_nlopt_result!(params, candidate, ret, loss, :GARCH)
+    copyto!(m.params, params)
+    m.scale[] = scale
     _forward_pass!(m)
     return nothing
 end
