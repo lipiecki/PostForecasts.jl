@@ -8,6 +8,7 @@ struct CP{F<:AbstractFloat, Q} <: UniPostModel{F}
     sample_quantile::Q
 
     function CP(::Type{F}, n::Integer; abs::Bool=true) where {F<:AbstractFloat}
+        _check_window(n)
         estimator = _sample_quantile_generator(abs)
         return new{F, typeof(estimator)}(Vector{F}(undef, n), abs, estimator)
     end

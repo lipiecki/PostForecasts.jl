@@ -3,14 +3,21 @@
 Helper function that dispatches the model based on the model name passed as `Val`.
 
 ## Available methods
-- `getmodel([type,] Val(:qra), n, m, prob)` for Quantile Regression Averaging
+- `getmodel([type,] Val(:qr), n, m, prob)` for quantile regression
+- `getmodel([type,] Val(:iqr), n, m, prob)` for isotonic quantile regression
+- `getmodel([type,] Val(:lassoqr), n, m, prob)` for lasso quantile regression
+- `getmodel([type,] Val(:sqr), n, m, prob)` for smoothed quantile regression
+- `getmodel([type,] Val(:isqr), n, m, prob)` for isotonic smoothed quantile regression
 - `getmodel([type,] Val(:cp), n)` for Conformal Prediction
 - `getmodel([type,] Val(:hs), n)` for Conformal Prediction Prediction with non-symmetric errors (a.k.a. Historical Simulation)
 - `getmodel([type,] Val(:idr), n, m)` for Isotonic Distributional Regression
 - `getmodel([type,] Val(:normal))` for Normal distribution of errors
 - `getmodel([type,] Val(:zeronormal))` for Normal distribution of errors with fixed mean equal to 0
+- `getmodel([type,] Val(:garch), n)` for GARCH with normally distributed errors
+- `getmodel([type,] Val(:fhs), n)` for GARCH with filtered historical simulation
+- `getmodel([type,] Val(:sfhs), n)` for GARCH with symmetric filtered historical simulation
 
-where `n` is the length of the training window, `m` is the number of regressors and `prob` is the probability (scalar value or vector).
+where `n` is the length of the training window (at least two observations), `m` is the number of regressors and `prob` is the probability (scalar value or vector).
 
 Return an appropriate `PostModel`.
 """
@@ -27,7 +34,7 @@ nreg(::UniPostModel) = 1
     matchwindow(m::PostModel, window::Integer)
 Return `true` if `window` matches the specification of model `m`, otherwise return `false`.
 """
-matchwindow(::PostModel, ::Integer) = true
+matchwindow(::PostModel, window::Integer) = window >= 2
 
 """
     checkmatch(fs::AbstractVector{T}; checkpred::Bool=false) where T<:Union{PointForecasts, QuantForecasts}
@@ -60,13 +67,13 @@ function checkmatch(fs::AbstractVector{T}; checkpred::Bool=false) where T<:Union
         all(first.id .≈ next.id) || throw(ArgumentError("Forecasts objects have incompatible `id`entifiers"))
         nextstatepair = iterate(fs, state)
     end
+    return true
 end
 
 function checkmatch(fs::Vararg{T, N}; checkpred::Bool=false) where {T<:Union{PointForecasts, QuantForecasts}, N}
     v = Vector{T}(undef, N)
     v .= fs
-    checkmatch(v; checkpred=checkpred)
-    return true
+    return checkmatch(v; checkpred)
 end
 
 """
@@ -97,6 +104,8 @@ end
 
 """
     advance!(model::PostModel[, input])
-Advance the state of `model` by one step, optionaly using `input` as input for the next state.
+Advance the state of `model` by one step, optionally passing `input`. The default method leaves the model state unchanged.
+
+For `GARCH`, call `advance!(model)` between predictions at successive horizons. The update uses the current variance forecast in place of the unknown squared error. `point2quant` calls `advance!` after each prediction.
 """
 advance!(::PostModel, ::Vararg{Union{Number, AbstractVector{<:Number}}})::Nothing = nothing

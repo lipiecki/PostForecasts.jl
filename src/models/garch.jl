@@ -24,6 +24,7 @@ struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
             filter::Bool=false, abs::Bool=false, 
             abstol::Float64=get_hyperparam(:abstol), reltol::Float64=get_hyperparam(:reltol), 
             maxeval::Int=get_hyperparam(:maxeval), nloptalg::Symbol=get_hyperparam(:garch_solver)) where {F<:AbstractFloat}
+        _check_window(n)
         opt = NLopt.Opt(nloptalg, 2)
         NLopt.lower_bounds!(opt, zeros(2))
         NLopt.upper_bounds!(opt, ones(2))

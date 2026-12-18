@@ -12,9 +12,10 @@ end
 
 Normal(;zeromean::Bool=false) = Normal(Float64, zeromean=zeromean)
 
-getmodel(::Type{F}, ::Val{:normal}, ::Vararg) where {F<:AbstractFloat} = Normal(F)
-
-getmodel(::Type{F}, ::Val{:zeronormal}, ::Vararg) where {F<:AbstractFloat} = Normal(F, zeromean=true)
+function getmodel(::Type{F}, method::Union{Val{:normal}, Val{:zeronormal}}, params::Vararg) where {F<:AbstractFloat}
+    isempty(params) || _check_window(first(params))
+    return Normal(F; zeromean=method isa Val{:zeronormal})
+end
 
 """
     getmean(m::Normal)

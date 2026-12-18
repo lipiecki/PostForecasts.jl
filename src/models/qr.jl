@@ -14,6 +14,7 @@ struct QR{F<:AbstractFloat} <: MultiPostModel{F}
     lpmodel::GenericModel{F}
 
     function QR(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
+        _check_window(n)
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
         lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)

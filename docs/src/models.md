@@ -7,6 +7,8 @@
 - Quantile Regression
 - GARCH
 
+Every model requires at least two observations in its training window.
+
 Every model belongs to the `PostModel` supertype. Models that work exclusively with a single point forecast as a regressor are of type `UniPostModel`, while models that support multiple regressors are of type `MultiPostModel`.
 
 ## Normal error distribution

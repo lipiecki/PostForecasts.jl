@@ -28,6 +28,21 @@ function isunique(X::AbstractVector{<:Integer})
     return true
 end
 
+function _check_window(n::Integer)
+    n >= 2 || throw(ArgumentError("the training window must contain at least two observations"))
+    return nothing
+end
+
+function _forecast_bounds(f::Forecasts, window::Integer, start, stop)
+    _check_window(window)
+    window < length(f) || throw(ArgumentError("`window` must be smaller than the series length"))
+    first = isnothing(start) ? firstindex(f) + window : findindex(f, start)
+    last = isnothing(stop) ? lastindex(f) : findindex(f, stop)
+    first > window || throw(ArgumentError("fewer than $window observations precede `start`"))
+    first <= last || throw(ArgumentError("`start` must not follow `stop` in the series"))
+    return first, last
+end
+
 function normal_cdf(x::Number)
     return 0.5 * (1 + erf(x / sqrt(2)))
 end

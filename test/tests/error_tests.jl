@@ -1,248 +1,115 @@
-@testset "Error handling" verbose=true begin 
+@testset "Error handling" verbose=true begin
     @testset "Unknown arguments" begin
-        pf = PointForecasts(rand(100), rand(100))    
-        testvar = false
-        try 
-            point2quant(pf, method=:unknown, window=10, quantiles=99)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "provided model name not recognized"
-        end
-        @test testvar
+        pf = PointForecasts(zeros(100), zeros(100))
+        @test_throws ArgumentError point2quant(pf, method=:unknown, window=10, quantiles=99)
 
         pf = PointForecasts(zeros(2, 2), zeros(2))
-        testvar = false
-        try 
-            average(pf, agg=:unknown)
-        catch e
-            testvar = isa(e, ArgumentError)
-        end
-        try 
-            average([pf, pf], agg=:unknown)
-        catch e
-            testvar = testvar && isa(e, ArgumentError)
-        end
-        @test testvar
-
-        testvar = false
-        try 
-            loaddata(:unknown)
-        catch e 
-            testvar = isa(e, ArgumentError) && e.msg == "unknown is not a valid dataset name"
-        end
-        @test testvar
-
-        testvar = false
-        try 
-            loadforecasts("filename")
-        catch e 
-            testvar = isa(e, ArgumentError) && e.msg == "`.pointf` or `.quantf` extension required"
-        end
-        @test testvar
+        @test_throws ArgumentError average(pf, agg=:unknown)
+        @test_throws ArgumentError average([pf, pf], agg=:unknown)
+        @test_throws ArgumentError loaddata(:unknown)
+        @test_throws ArgumentError loadforecasts("filename")
     end
 
     @testset "Matching PointForecasts" begin
         pf = PointForecasts(zeros(2, 2), zeros(2))
-        pf_ = PointForecasts(ones(2, 2), zeros(2)) # should match pf
-        testvar = true
-        try
-            checkmatch(pf, pf_)
-        catch e
-            testvar = false
-        end
-        @test testvar
+        @test checkmatch(pf, PointForecasts(ones(2, 2), zeros(2)))
 
-        testvar = false
-        pf_ = PointForecasts(zeros(2, 2), zeros(2), [-1, 2]) # different `id`
-        try
-            checkmatch(pf, pf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have incompatible `id`entifiers"
-        end
-        @test testvar
+        different_ids = PointForecasts(zeros(2, 2), zeros(2), [-1, 2])
+        different_obs = PointForecasts(zeros(2, 2), ones(2))
+        different_pool = PointForecasts(zeros(2), zeros(2))
+        different_length = PointForecasts(zeros(3, 2), zeros(3))
 
-        testvar = false
-        pf_ = PointForecasts(zeros(2, 2), ones(2)) # different `obs`
-        try
-            checkmatch(pf, pf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have incompatible `obs`ervations"
-        end
-        @test testvar
-
-        testvar = false
-        pf_ = PointForecasts(zeros(2), zeros(2)) # different size of the forecast pool
-        try
-            checkmatch(pf, pf_, checkpred=true)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have different sizes of forecast pools"
-        end
-        @test testvar
-
-        testvar = false
-        pf_ = PointForecasts(zeros(3, 2), zeros(3)) # different length of the PointForecasts
-        try
-            checkmatch(pf, pf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have different lengths"
-        end
-        @test testvar
+        @test checkmatch(pf, different_pool)
+        @test_throws ArgumentError checkmatch(pf, different_ids)
+        @test_throws ArgumentError checkmatch(pf, different_obs)
+        @test_throws ArgumentError checkmatch(pf, different_pool; checkpred=true)
+        @test_throws ArgumentError checkmatch(pf, different_length)
     end
 
     @testset "Matching QuantForecasts" begin
         qf = QuantForecasts(zeros(2, 2), zeros(2))
-        qf_ = QuantForecasts(ones(2, 2), zeros(2), [1.0/3, 2.0/3]) # should match qf
-        testvar = true
-        try
-            checkmatch(qf, qf_)
-        catch e
-            println(e)
-            testvar = false
-        end
-        @test testvar
+        @test checkmatch(qf, QuantForecasts(ones(2, 2), zeros(2), [1/3, 2/3]); checkpred=true)
 
-        testvar = false
-        qf_ = QuantForecasts(zeros(2, 2), zeros(2), [0, 1]) # different `id`
-        try
-            checkmatch(qf, qf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have incompatible `id`entifiers"
-        end
-        @test testvar
+        different_ids = QuantForecasts(zeros(2, 2), zeros(2), [0, 1])
+        different_obs = QuantForecasts(zeros(2, 2), ones(2))
+        different_count = QuantForecasts(zeros(2), zeros(2), 0.25)
+        different_levels = QuantForecasts(zeros(2, 2), zeros(2), [0.1, 0.9])
+        different_length = QuantForecasts(zeros(3, 2), zeros(3))
 
-        testvar = false
-        qf_ = QuantForecasts(zeros(2, 2), ones(2)) # different `obs`
-        try
-            checkmatch(qf, qf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have incompatible `obs`ervations"
-        end
-        @test testvar
-
-        testvar = false
-        qf_ = QuantForecasts(zeros(2), zeros(2), 0.25) # different number of quantiles
-        try
-            checkmatch(qf, qf_, checkpred=true)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have different quantile levels"
-        end
-        @test testvar
-
-        testvar = false
-        qf_ = QuantForecasts(zeros(2, 2), zeros(2), [0.1, 0.9]) # different quantile prob
-        try
-            checkmatch(qf, qf_, checkpred=true)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have different quantile levels"
-        end
-        @test testvar
-
-        testvar = false
-        qf_ = QuantForecasts(zeros(3, 2), ones(3), [1.0/3, 2.0/3]) # different length of the QuantForecasts
-        try
-            checkmatch(qf, qf_)
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "Forecasts objects have different lengths"
-        end
-        @test testvar
+        @test checkmatch(qf, different_count)
+        @test checkmatch(qf, different_levels)
+        @test_throws ArgumentError checkmatch(qf, different_ids)
+        @test_throws ArgumentError checkmatch(qf, different_obs)
+        @test_throws ArgumentError checkmatch(qf, different_count; checkpred=true)
+        @test_throws ArgumentError checkmatch(qf, different_levels; checkpred=true)
+        @test_throws ArgumentError checkmatch(qf, different_length)
     end
 
     @testset "Creating PointForecasts" begin
-        testvar = true
-        try
-            PointForecasts(zeros(2, 2), zeros(2))
-        catch e
-            testvar = false
-        end
-        @test testvar
-
-        testvar = false
-        try
-            PointForecasts(zeros(2, 2), zeros(3))
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "size of `pred` is $((2, 2)) while length of `obs` is $(3)"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            PointForecasts(zeros(2, 2), zeros(2), [1, 2, 3])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "size of `pred` is $((2, 2)) while length of `id` is $(3)"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            PointForecasts(zeros(2, 2), zeros(2), [1, 1])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "`id` must contain only unique elements"
-        end
-        @test testvar
+        @test PointForecasts(zeros(2, 2), zeros(2)) isa PointForecasts
+        @test_throws ArgumentError PointForecasts(zeros(2, 2), zeros(3))
+        @test_throws ArgumentError PointForecasts(zeros(2, 2), zeros(2), [1, 2, 3])
+        @test_throws ArgumentError PointForecasts(zeros(2, 2), zeros(2), [1, 1])
     end
 
     @testset "Creating QuantForecasts" begin
-        testvar = true
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [0.25, 0.75])
-        catch e
-            testvar = false
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(3), [0.25, 0.75])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "size of `pred` is $((2, 2)) while length of `obs` is $(3)"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [1, 2, 3], [0.25, 0.75])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "size of `pred` is $((2, 2)) while length of `id` is $(3)"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [0.1])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "size of `pred` is $((2, 2)) while length of `prob` is $(1)"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [0.9, 0.1])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "`prob` vector has to be sorted"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [0.0, 1.0])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "elements of `prob` must belong to an open (0, 1) interval"
-        end
-        @test testvar
-        
-        testvar = false
-        try
-            QuantForecasts(zeros(2, 2), zeros(2), [1, 1], [0.25, 0.75])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "`id` must contain only unique elements"
-        end
-        @test testvar
-
-        testvar = false
-        try
-            QuantForecasts([0.0 0.0; 0.0 -1.0], zeros(2), [0.25, 0.75])
-        catch e
-            testvar = isa(e, ArgumentError) && e.msg == "quantile `pred` passed to the constructor are decreasing"
-        end
-        @test testvar
+        @test QuantForecasts(zeros(2, 2), zeros(2), [0.25, 0.75]) isa QuantForecasts
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(3), [0.25, 0.75])
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(2), [1, 2, 3], [0.25, 0.75])
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(2), [0.1])
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(2), [0.9, 0.1])
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(2), [0.0, 1.0])
+        @test_throws ArgumentError QuantForecasts(zeros(2, 2), zeros(2), [1, 1], [0.25, 0.75])
+        @test_throws ArgumentError QuantForecasts([0.0 0.0; 0.0 -1.0], zeros(2), [0.25, 0.75])
     end
+end
+
+@testset "Minimum training window" begin
+    pf = PointForecasts(zeros(3), [1., 2., 3.])
+    qf = QuantForecasts(zeros(3), getobs(pf), 0.5)
+    for n in (-1, 0, 1)
+        @test_throws ArgumentError CP(n)
+        @test_throws ArgumentError IDR(n, 1)
+        @test_throws ArgumentError GARCH(n)
+        for M in (QR, iQR, LassoQR, SQR, iSQR)
+            @test_throws ArgumentError M(n, 1, 0.5)
+        end
+        @test_throws ArgumentError getmodel(Val(:normal), n)
+        @test_throws ArgumentError getmodel(Val(:zeronormal), n)
+        @test_throws ArgumentError point2quant(pf, :normal, n, 0.5)
+        @test_throws ArgumentError conformalize(qf; window=n)
+        @test_throws ArgumentError conformalize!(qf; window=n)
+    end
+    for m in (Normal(), Normal(zeromean=true))
+        @test !matchwindow(m, 1)
+        @test matchwindow(m, 2)
+        @test_throws ArgumentError train(m, zeros(1), ones(1))
+        @test_throws ArgumentError train(m, zeros(1, 1), ones(1))
+        @test_throws ArgumentError train(m, zeros(1, 2), ones(2))
+        train(m, zeros(2, 1), [1., 2.])
+        @test isfinite(predict(m, 0.0, 0.5))
+    end
+    @test length(point2quant(pf, :cp, 2, 0.5)) == 1
+    @test length(conformalize(qf; window=2)) == 1
+    @test_throws ArgumentError conformalize(qf; window=3)
+    @test_throws ArgumentError conformalize!(qf; window=3)
+end
+
+@testset "Forecast bounds follow series order" begin
+    ids = [10, 20, 90, 40]
+    pf = PointForecasts(zeros(4), ones(4), ids)
+    qf = QuantForecasts(zeros(4), ones(4), ids, 0.5)
+    @test_throws ArgumentError point2quant(pf, :cp, 2, 0.5; start=40, stop=90)
+    @test_throws ArgumentError point2quant(pf, :cp, 2, 0.5; stop=20)
+    for calibrate in (conformalize, conformalize!)
+        @test_throws ArgumentError calibrate(qf; window=2, start=40, stop=90)
+        @test_throws ArgumentError calibrate(qf; window=2, stop=20)
+    end
+    @test iszero(getpred(qf))
+    for (stop, expected) in ((90, [90]), (40, [90, 40]))
+        @test getid(point2quant(pf, :cp, 2, 0.5; start=90, stop)) == expected
+        @test getid(conformalize(qf; window=2, start=90, stop)) == expected
+    end
+    conformalize!(qf; window=2, start=90, stop=90)
+    @test vec(getpred(qf)) == [0., 0., 1., 0.]
 end

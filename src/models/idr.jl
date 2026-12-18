@@ -22,6 +22,7 @@ struct IDR{F<:AbstractFloat} <: MultiPostModel{F}
     keys::Vector{Int}
     
     function IDR(::Type{F}, n::Integer, r::Integer) where {F<:AbstractFloat} 
+        _check_window(n)
         new{F}(
             Array{F}(undef, n, n, r),
             Matrix{F}(undef, n, r+1),
@@ -52,7 +53,7 @@ matchwindow(m::IDR, window::Integer) = size(m.cdf, 1) == window
 Return a vector of regressor values from model `m` on which cumulative distribution function is defined. Optional argument `r::Integer = 1` corresponds to the regressor index.
 """
 function getx(m::IDR, r::Integer = 1)
-    (r < 1 || r >= length(m.domainsize)) && throw(DomainError("`r` must be between 1 and $(m.domainsize-1)"))
+    1 <= r <= nreg(m) || throw(DomainError(r, "`r` must be between 1 and $(nreg(m))"))
     return m.domain[1:m.domainsize[r], r]
 end
 
@@ -71,7 +72,7 @@ Return a matrix corresponding to the cumulative distribution function values fro
 If the model has multiple regressors, the optional argument `r::Integer = 1` can be used to specify the regressor index.
 """
 function getcdf(m::IDR, r::Integer = 1)
-    (r < 1 || r >= length(m.domainsize)) && throw(DomainError("`r` must be between 1 and $(m.domainsize-1)"))
+    1 <= r <= nreg(m) || throw(DomainError(r, "`r` must be between 1 and $(nreg(m))"))
     return m.cdf[1:m.domainsize[r], 1:m.domainsize[end], r]
 end
 

@@ -1,5 +1,6 @@
 @testset "Evaluation" begin
-    obs = randn(100)
+    rng = MersenneTwister(11)
+    obs = randn(rng, 100)
     pred = obs .- 0.1
     pred[1] -= 0.9
     pred2 = obs + [0.1*ones(50); -0.1*ones(50)]

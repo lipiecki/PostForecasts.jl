@@ -1,4 +1,4 @@
-using Test, PostForecasts, Statistics
+using Test, PostForecasts, Statistics, Random
 
 include(joinpath("tests", "forecasts_tests.jl"))
 include(joinpath("tests", "normal_tests.jl"))

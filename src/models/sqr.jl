@@ -33,6 +33,7 @@ struct SQR{F<:AbstractFloat} <: MultiPostModel{F}
             abstol::Float64=get_hyperparam(:abstol), reltol::Float64=get_hyperparam(:reltol), 
             maxeval::Int=get_hyperparam(:maxeval), nloptalg::Symbol=get_hyperparam(:sqr_solver)) where {F<:AbstractFloat}
         
+        _check_window(n)
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
         lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)
