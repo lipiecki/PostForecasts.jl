@@ -1,40 +1,40 @@
 """
-    IDR([type::Type{F}=Float64,] n::Integer, r::Integer) where {F<:AbstractFloat}
-Creates an `IDR{F}<:MultiPostModel{F}<:PostModel{F}` model for isotonic distributional regression to be trained on `n` observations with `r` forecasts (regressors).
+    IDR(n::Integer, r::Integer)
+Creates an `IDR<:MultiPostModel<:PostModel` model for isotonic distributional regression to be trained on `n` observations with `r` forecasts (regressors).
 """
-struct IDR{F<:AbstractFloat} <: MultiPostModel{F}
-    cdf::Array{F, 3} # Array for storing estimated conditional CDFs
-    domain::Matrix{F} # Matrix for storing the domain of conditional CDFs, i.e. unique values of regressors and response
+struct IDR <: MultiPostModel
+    cdf::Array{Float64, 3} # Array for storing estimated conditional CDFs
+    domain::Matrix{Float64} # Matrix for storing the domain of conditional CDFs, i.e. unique values of regressors and response
     domainsize::Vector{Int} # Vector for storing the number of unique values for each domain dimension
-    predstate::Vector{F} # Vector for storing CDF conditioned on input regressors
-    
+    predstate::Vector{Float64} # Vector for storing CDF conditioned on input regressors
+
     # variables for running Abridged Pool-Adjacent-Violators Algorithm (see https://doi.org/10.1007/s11009-022-09937-2)
     P::Vector{Int}
     P_:: Vector{Int}
     W::Vector{Int}
     W_::Vector{Int}
-    M::Vector{F}
-    M_::Vector{F}
-    z::Vector{F}
+    M::Vector{Float64}
+    M_::Vector{Float64}
+    z::Vector{Float64}
     w::Vector{Int}
     order::Vector{Int}
     order2::Vector{Int}
     keys::Vector{Int}
-    
-    function IDR(::Type{F}, n::Integer, r::Integer) where {F<:AbstractFloat} 
+
+    function IDR(n::Integer, r::Integer)
         _check_window(n)
-        new{F}(
-            Array{F}(undef, n, n, r),
-            Matrix{F}(undef, n, r+1),
+        new(
+            Array{Float64}(undef, n, n, r),
+            Matrix{Float64}(undef, n, r+1),
             Vector{Int}(undef, r+1),
-            Vector{F}(undef, n),
+            Vector{Float64}(undef, n),
             Vector{Int}(undef, n),
             Vector{Int}(undef, n),
             Vector{Int}(undef, n),
             Vector{Int}(undef, n),
-            Vector{Int}(undef, n),
-            Vector{Int}(undef, n),
-            Vector{Int}(undef, n),
+            Vector{Float64}(undef, n),
+            Vector{Float64}(undef, n),
+            Vector{Float64}(undef, n),
             Vector{Int}(undef, n),
             Vector{Int}(undef, n),
             Vector{Int}(undef, n),
@@ -42,9 +42,7 @@ struct IDR{F<:AbstractFloat} <: MultiPostModel{F}
     end
 end
 
-IDR(n::Integer, r::Integer) = IDR(Float64, n, r)
-
-getmodel(::Type{F}, ::Val{:idr}, params::Vararg) where {F<:AbstractFloat} = IDR(F, params[1], params[2])
+getmodel(::Val{:idr}, n, r, args...) = IDR(n, r)
 
 matchwindow(m::IDR, window::Integer) = size(m.cdf, 1) == window
 
@@ -80,8 +78,8 @@ function nreg(m::IDR)
     return length(m.domainsize)-1
 end
 
-function _train(m::IDR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
-    cdf, domain, domainsize, P, P_, W, W_, M, M_, z, w, order, order2, keys = 
+function _train(m::IDR, X::AbstractVecOrMat{<:Real}, Y::AbstractVector{<:Real})::Nothing
+    cdf, domain, domainsize, P, P_, W, W_, M, M_, z, w, order, order2, keys =
         m.cdf, m.domain, m.domainsize, m.P, m.P_, m.W, m.W_, m.M, m.M_, m.z, m.w, m.order, m.order2, m.keys
 
     n = length(Y)
@@ -125,11 +123,11 @@ function _train(m::IDR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Numbe
             keys[i] = domainsize[r]
         end
 
-        # intialize for the 0th order statistics
+        # initialize for the 0th order statistics
         P[1] = domainsize[r]
         P_[1] = P[1]
         W[1] = n
-        W_[1] = W[1] 
+        W_[1] = W[1]
         d_ = 1
         k = 1
         t = 1
@@ -151,7 +149,7 @@ function _train(m::IDR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Numbe
             end
             M[s] /= W[s]
             d = s
-            
+
             # initial pooling
             while d > 1 && (M[d-1] <= M[d] || M[d-1] ≈ M[d])
                 P[d-1] = P[d]
@@ -212,7 +210,7 @@ function _train(m::IDR, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Numbe
     return nothing
 end
 
-function _setpredstate(m::IDR, input::AbstractVector{<:Number})::Nothing
+function _setpredstate(m::IDR, input::AbstractVector{<:Real})::Nothing
     fill!(m.predstate, 0.0)
     for (f, inp) in enumerate(input)
         i = searchsortedfirst(@view(m.domain[1:m.domainsize[f], f]), inp)
@@ -230,24 +228,24 @@ function _setpredstate(m::IDR, input::AbstractVector{<:Number})::Nothing
     return nothing
 end
 
-function _predict(m::IDR, input::AbstractVector{<:Number}, prob::AbstractFloat)
+function _predict(m::IDR, input::AbstractVector{<:Real}, p::Float64)
     _setpredstate(m, input)
     for j in 1:m.domainsize[end]
-        if m.predstate[j] >= prob || m.predstate[j] ≈ prob
+        if m.predstate[j] >= p || m.predstate[j] ≈ p
             return m.domain[j, end]
         end
     end
     throw(ErrorException("prediction failed: probability value out of range"))
-    return nothing
 end
 
-function _predict!(m::IDR, output::AbstractVector{<:AbstractFloat}, input::AbstractVector{<:Number}, prob::AbstractVector{<:AbstractFloat})::Nothing
+function _predict!(m::IDR, output::AbstractVector{<:AbstractFloat}, input::AbstractVector{<:Real}, prob::AbstractVector{Float64})::Nothing
     _setpredstate(m, input)
     output .= NaN
     itr = 1
     for i in eachindex(output)
+        p = prob[i]
         for j in itr:m.domainsize[end]
-            if m.predstate[j] >= prob[i] || m.predstate[j] ≈ prob[i]
+            if m.predstate[j] >= p || m.predstate[j] ≈ p
                 output[i] = m.domain[j, end]
                 itr = j
                 break
@@ -256,10 +254,4 @@ function _predict!(m::IDR, output::AbstractVector{<:AbstractFloat}, input::Abstr
     end
     any(isnan, output) && throw(ErrorException("prediction failed: at least one probability value out of range"))
     return nothing
-end
-
-function _predict(m::IDR{F}, input::AbstractVector{<:Number}, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
-    output = Vector{F}(undef, length(prob))
-    _predict!(m, output, input, prob)
-    return output
 end

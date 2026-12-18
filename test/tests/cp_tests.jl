@@ -108,22 +108,57 @@ end
     previous = get_hyperparam(:sample_quantile)
     try
         set_hyperparam(:sample_quantile, :emp)
-        for F in (Float32, Float64)
-            model = CP(F, 7; abs=false)
+        signed = CP(518; abs=false)
+        train(signed, zeros(518), collect(-258.5:258.5))
+        absolute = CP(1024)
+        train(absolute, zeros(1024), collect(1.:1024.))
+        for F in (Float16, Float32, Float64)
+            @test predict(signed, 0, F[0.125, 0.875]) == [-195.5, 195.5]
+            @test predict(absolute, 0, F[0.25, 0.75]) == [-513, 513]
+            model = CP(7; abs=false)
             train(model, zeros(F, 7), F.(-3:3))
             @test predict(model, 0, F[0.25, 0.5, 0.75]) == [-2, 0, 2]
 
-            levels = F.(1:99) ./ 100
+            levels = (1:99) ./ 100
             for n in (2, 8, 49, 99, 100)
-                model = CP(F, n; abs=false)
+                model = CP(n; abs=false)
                 train(model, zeros(F, n), F.(1:n) .- F((n + 1) / 2))
                 corrections = predict(model, 10, levels) .- 10
                 @test corrections == -reverse(corrections)
                 @test issorted(corrections)
                 if n == 49
-                    @test predict(model, 0, F(0.42)) == -4
-                    @test predict(model, 0, F(0.58)) == 4
+                    @test predict(model, 0, 0.42) == -4
+                    @test predict(model, 0, 0.58) == 4
                 end
+            end
+        end
+    finally
+        set_hyperparam(:sample_quantile, previous)
+    end
+end
+
+@testset "Empirical probability conversion" begin
+    previous = get_hyperparam(:sample_quantile)
+    try
+        set_hyperparam(:sample_quantile, :emp)
+        pf = PointForecasts(zeros(Float32, 10), Float32.(1:10))
+        for (method, expected) in ((:cp, 7), (:hs, 9))
+            model = CP(9; abs=method == :cp)
+            train(model, zeros(9), collect(1:9))
+            @test predict(model, 0, 0.8f0) == expected
+            @test predict(model, 0, 0.8) == expected - 1
+            for F in (Float16, Float32, Float64)
+                levels = F[0.2, 0.5, 0.8]
+                qf = point2quant(pf, method, 9, levels)
+                stored = getprob(qf)
+                @test stored == Float64.(levels)
+                predictions = predict(model, 0, stored)
+                @test getpred(qf, 1) == predictions
+                @test predict(model, 0, levels) == predictions
+                @test [predict(model, 0, p) for p in levels] == predictions
+                output = similar(predictions)
+                predict!(model, output, 0, levels)
+                @test output == predictions
             end
         end
     finally
@@ -152,14 +187,20 @@ end
         @test predict(boundary, 0.0, [0.25, 0.75]) == [-3.0, 3.0]
         @test predict(boundary, 0.0, [0.2, 0.8]) == [-3.0, 3.0]
 
-        for F in (Float32, Float64)
-            levels = F.(1:99) ./ 100
-            for n in (4, 9, 49, 99, 100)
-                model = CP(F, n)
-                train(model, zeros(F, n), F.(1:n))
+        half = CP(100)
+        train(half, zeros(Float16, 100), Float16.(1:100))
+        @test predict(half, 0, Float16[0.125, 0.5, 0.875]) == [-76, 0, 76]
 
-                expected = [sign(i - 50) * min(n, cld(abs(2i - 100) * (n + 1), 100)) for i in 1:99]
-                @test predict(model, zero(F), levels) == expected
+        for n in (4, 9, 49, 99, 100)
+            pf = PointForecasts(zeros(Float16, n+1), Float16.(1:n+1))
+            qf = point2quant(pf, :cp, n, 99)
+            expected = [sign(i - 50) * min(n, cld(abs(2i - 100) * (n + 1), 100)) for i in 1:99]
+            @test getpred(qf, 1) == expected
+
+            for F in (Float32, Float64)
+                model = CP(n)
+                train(model, zeros(F, n), F.(1:n))
+                @test predict(model, zero(F), (1:99) ./ 100) == expected
             end
         end
     finally
@@ -167,7 +208,7 @@ end
     end
 end
 
-@testset "Float32 CP with custom interpolation parameters" begin
+@testset "CP with Float32 inputs and custom interpolation parameters" begin
     settings = (:sample_quantile, :quantile_alpha, :quantile_beta)
     previous = get_hyperparam.(settings)
     try
@@ -180,7 +221,7 @@ end
         input = 10f0
 
         for absolute in (false, true)
-            model = CP(Float32, length(scores); abs=absolute)
+            model = CP(length(scores); abs=absolute)
             train(model, zeros(Float32, length(scores)), scores)
             if absolute
                 radius = quantile(abs.(scores), 0.5f0; alpha, beta)
@@ -190,19 +231,19 @@ end
             end
 
             scalar = [predict(model, input, p) for p in prob]
-            @test scalar isa Vector{Float32}
+            @test scalar isa Vector{Float64}
             @test scalar ≈ expected
             batch = predict(model, input, prob)
-            @test batch isa Vector{Float32}
+            @test batch isa Vector{Float64}
             @test batch ≈ expected
             output = similar(batch)
             predict!(model, output, input, prob)
             @test output ≈ expected
         end
 
-        model = CP(Float32, 2)
+        model = CP(2)
         train(model, zeros(Float32, 2), fill(Float32(Inf), 2))
-        @test predict(model, input, 0.5f0) === input
+        @test predict(model, input, 0.5f0) === Float64(input)
         @test predict(model, input, Float32[0.5, 0.5]) == [input, input]
     finally
         for (name, value) in zip(settings, previous)

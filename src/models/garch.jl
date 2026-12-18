@@ -1,5 +1,5 @@
 """
-    GARCH([type::Type{F}=Float64,] n::Integer; kwargs...) where {F<:AbstractFloat}
+    GARCH(n::Integer; kwargs...)
 Create a GARCH(1,1) model for forecasting the conditional variance of point forecast errors using `n` training observations. Quantile forecasts use a normal error distribution by default.
 If optimization stops before convergence, training warns and uses the returned parameters.
 If any parameter is NaN, training warns and uses the initial GARCH parameters instead.
@@ -12,21 +12,21 @@ If any parameter is NaN, training warns and uses the initial GARCH parameters in
 - `maxeval::Int` specifies the maximum number of evaluations for the optimization algorithm. The default value is set by the hyperparameter `:maxeval`.
 - `nloptalg::Symbol` specifies the optimization algorithm to be used. The default value is set by the hyperparameter `:garch_solver`.
 """
-struct GARCH{F<:AbstractFloat, Q} <: UniPostModel{F}
-    errors::Vector{F}
-    scores::Vector{F}
-    scale::Base.RefValue{F}
+struct GARCH{Q} <: UniPostModel
+    errors::Vector{Float64}
+    scores::Vector{Float64}
+    scale::Base.RefValue{Float64}
     params::Vector{Float64}
-    σ::Base.RefValue{F}
+    σ::Base.RefValue{Float64}
     opt::Opt
     filter::Bool
     abs::Bool
     sample_quantile::Q
     delta::Float64
-    function GARCH(::Type{F}, n::Integer; 
-            filter::Bool=false, abs::Bool=false, 
-            abstol::Float64=get_hyperparam(:abstol), reltol::Float64=get_hyperparam(:reltol), 
-            maxeval::Int=get_hyperparam(:maxeval), nloptalg::Symbol=get_hyperparam(:garch_solver)) where {F<:AbstractFloat}
+    function GARCH(n::Integer;
+            filter::Bool=false, abs::Bool=false,
+            abstol::Float64=get_hyperparam(:abstol), reltol::Float64=get_hyperparam(:reltol),
+            maxeval::Int=get_hyperparam(:maxeval), nloptalg::Symbol=get_hyperparam(:garch_solver))
         _check_window(n)
         opt = NLopt.Opt(nloptalg, 2)
         NLopt.lower_bounds!(opt, zeros(2))
@@ -35,12 +35,12 @@ struct GARCH{F<:AbstractFloat, Q} <: UniPostModel{F}
         NLopt.xtol_rel!(opt, reltol)
         NLopt.nlopt_set_maxeval(opt, maxeval)
         estimator = filter ? _sample_quantile_generator(abs) : nothing
-        new{F, typeof(estimator)}(
-            Vector{F}(undef, n),
-            Vector{F}(undef, n),
-            Ref{F}(1.0),
+        new{typeof(estimator)}(
+            Vector{Float64}(undef, n),
+            Vector{Float64}(undef, n),
+            Ref{Float64}(1.0),
             Vector{Float64}(undef, 2),
-            Ref{F}(1.0),
+            Ref{Float64}(1.0),
             opt,
             filter,
             abs,
@@ -50,13 +50,11 @@ struct GARCH{F<:AbstractFloat, Q} <: UniPostModel{F}
     end
 end
 
-GARCH(n::Integer; kwargs...) = GARCH(Float64, n; kwargs...)
+getmodel(::Val{:garch}, n, args...) = GARCH(n)
 
-getmodel(::Type{F}, ::Val{:garch}, params::Vararg) where {F<:AbstractFloat} = GARCH(F, params[1])
+getmodel(::Val{:fhs}, n, args...) = GARCH(n, filter=true)
 
-getmodel(::Type{F}, ::Val{:fhs}, params::Vararg) where {F<:AbstractFloat} = GARCH(F, params[1], filter=true)
-
-getmodel(::Type{F}, ::Val{:sfhs}, params::Vararg) where {F<:AbstractFloat} = GARCH(F, params[1], filter=true, abs=true)
+getmodel(::Val{:sfhs}, n, args...) = GARCH(n, filter=true, abs=true)
 
 matchwindow(m::GARCH, window::Integer) = length(m.errors) == window
 
@@ -69,7 +67,7 @@ function getparams(m::GARCH)
     return (alpha, beta, abs2(m.scale[])*gamma)
 end
 
-function advance!(m::GARCH, ::Vararg{Union{Number, AbstractVector{<:Number}}})::Nothing
+function advance!(m::GARCH, ::Vararg{Union{Real, AbstractVector{<:Real}}})::Nothing
     alpha, beta, gamma = _decode_garch(m.params, m.delta)
     variance = abs2(m.σ[])*(alpha + beta)
     variance += gamma
@@ -111,7 +109,7 @@ function _forward_pass!(m::GARCH)
     return nothing
 end
 
-function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
+function _train(m::GARCH, X::AbstractVecOrMat{<:Real}, Y::AbstractVector{<:Real})::Nothing
     params = [(0.9 - 2m.delta) / (1 - 3m.delta), (0.8 - m.delta) / (0.9 - 2m.delta)]
     for i in eachindex(m.errors)
         m.errors[i] = Y[i] - X[i]
@@ -135,33 +133,11 @@ function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Num
     return nothing
 end
 
-function _predict(m::GARCH, input::Number, prob::AbstractFloat)
+function _predict(m::GARCH, input::Real, prob::Float64)
     iszero(m.scale[]) && return input
     σ = m.σ[]*m.scale[]
-    q = m.filter ? m.sample_quantile(m.scores, prob) : sqrt(2)*erfinv(2*prob - 1)
+    q = m.filter ? m.sample_quantile(m.scores, prob) : sqrt(2)*erfinv(2prob - 1)
     return input + σ*q
-end
-
-function _predict(m::GARCH{F}, input::Number, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
-    output = Vector{F}(undef, length(prob))
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
-    end
-    return output
-end
-
-function _predict!(m::GARCH, output::AbstractVector{<:AbstractFloat}, input::Number, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
-    end
-    return nothing
-end
-
-function _predict!(m::GARCH, output::AbstractVector{<:AbstractFloat}, input::AbstractVector{<:Number}, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input[begin], prob[j])
-    end
-    return nothing
 end
 
 function _decode_garch(params, delta)

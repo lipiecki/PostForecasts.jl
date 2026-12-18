@@ -7,7 +7,9 @@
 - Quantile Regression
 - GARCH
 
-Every model requires at least two observations in its training window.
+Every model requires at least two observations in its training window. Models accept real-valued training data and use `Float64` internally. Construct models without a precision argument, for example `QR(100, 2, [0.25, 0.75])`.
+
+`predict` returns a `Float64` or a vector of `Float64` values. `predict!` writes to the supplied output buffer. `point2quant` and `conformalize` preserve the precision of predictions and observations. Probability levels are always stored as `Float64`.
 
 Every model belongs to the `PostModel` supertype. Models that work exclusively with a single point forecast as a regressor are of type `UniPostModel`, while models that support multiple regressors are of type `MultiPostModel`.
 
@@ -59,8 +61,10 @@ Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibr
 
 For `:emp`, let `n` be the number of sorted calibration scores and `p` the requested forecast quantile level. Ranks are one-based and clamped to `1:n`. Both modes treat probabilities approximately equal to `0.5` as the midpoint.
 
-- With absolute scores (`:cp` and `:sfhs`), use `ceil((n + 1) * abs(2p - 1))`. Before rounding up, treat values within `(n + 1) * eps(one(p))` above an integer as that integer to avoid rounding errors at rank boundaries. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
-- With signed scores (`CP(n; abs=false)`, `:hs`, `:fhs`, `conformalize`, and `conformalize!`), add the score at rank `n + 1 - ceil((n + 1) * (1 - p))` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median. To account for floating-point rounding, a value one representable step above an integer is treated as that integer before applying `ceil`.
+- With absolute scores (`:cp` and `:sfhs`), use `ceil((n + 1) * abs(2p - 1))`. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
+- With signed scores (`CP(n; abs=false)`, `:hs`, `:fhs`, `conformalize`, and `conformalize!`), add the score at rank `n + 1 - ceil((n + 1) * (1 - p))` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median.
+
+Both methods convert probabilities to `Float64` before computing ranks. A rank within `(n + 1) * eps(Float64)` above an integer is rounded down to that integer. Converting a lower-precision probability preserves its represented value, so `0.8f0` and `0.8` can select different ranks. Use `getprob(qf)` to reuse the levels stored in a forecast.
 
 For FHS and SFHS, the selected correction is multiplied by the forecast standard deviation before it is added to the point forecast.
 
@@ -114,8 +118,6 @@ Quantile Regression Averaging [(QRA; Nowotarski and Weron, 2014)](https://doi.or
 $\hat{q}_{\tau|\hat{y}^{(1)}, ..., \hat{y}^{(m)}} = \beta^{(\tau)}_0 + \beta^{(\tau)}_1\hat{y}^{(1)} + ... + \beta^{(\tau)}_m\hat{y}^{(m)}.$
 
 The coefficients $\beta^{(\tau)}_{0...m}$ are selected to minimize the pinball loss on the training window and estimated by solving a linear programming problem. PostForecasts.jl uses JuMP and HiGHS to solve the linear programs.
-
-`QR`, `iQR`, `LassoQR`, `SQR` and `iSQR` support `Float32` models. HiGHS and the NLopt smoothing step use `Float64` internally. Fitted weights, quantile levels and predictions retain the model's floating-point type. For example, `QR(Float32, 100, 2, [0.25, 0.75])` returns `Float32` predictions after training.
 
 Apart from the standard QRA introduced by [Nowotarski and Weron (2014)](https://doi.org/10.1007/s00180-014-0523-0), **PostForecasts.jl** allows to readily compute Quantile Regression Machine [(QRM; Marcjasz et al., 2020)](https://doi.org/10.1016/j.ijforecast.2019.07.002) and Quantile Regression with probability or quantile averaging [(Uniejewski et al., 2019)](https://doi.org/10.1016/j.eneco.2018.02.007). See [*Different flavors of quantile regression*](https://lipiecki.github.io/PostForecasts.jl/dev/examples/#Different-flavors-of-quantile-regression) for details.
 

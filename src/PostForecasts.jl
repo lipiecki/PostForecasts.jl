@@ -1,8 +1,8 @@
 module PostForecasts
 
-abstract type PostModel{F<:AbstractFloat} end
-abstract type UniPostModel{F<:AbstractFloat} <: PostModel{F} end
-abstract type MultiPostModel{F<:AbstractFloat} <: PostModel{F} end
+abstract type PostModel end
+abstract type UniPostModel <: PostModel end
+abstract type MultiPostModel <: PostModel end
 
 # constants for dataset handling
 const EPEX = Dict(Symbol("epex$(H)") => "epex_hour$(H).csv" for H in 1:24)
@@ -95,7 +95,6 @@ export
     train,
     predict,
     predict!,
-    nregs,
 
     # Conformal Prediction
     CP,
@@ -121,12 +120,6 @@ export
     getweights,
     getlambdas,
     getquantprob,
-    
-    # TODO: remove in 0.1.4
-    # compatibility with 0.1.2 begin
-    setLAMBDA,
-    getLAMBDA,
-    # end
     
     # GARCH
     GARCH,

@@ -95,3 +95,30 @@ end
         @test checkmatch([f, f]; checkpred=true) === true
     end
 end
+
+@testset "Model and forecast precision" begin
+    for F in (Float16, Float32)
+        pf = PointForecasts(F[1, 2, 3, 4, 5, 6], F[3, 1, 4, 2, 7, 5])
+        for method in (:normal, :cp, :idr, :qr, :fhs)
+            qf = point2quant(pf, method, 3, 3)
+            @test eltype(viewpred(qf)) == F
+            @test eltype(viewpred(conformalize(qf; window=2))) == F
+        end
+    end
+end
+
+@testset "Probability storage and rolling averages" begin
+    levels = [0.50001, 0.5002]
+    pf = PointForecasts(zeros(Float16, 3), Float16[-1, 1, 0])
+    qf = point2quant(pf, :normal, 2, levels)
+    @test getprob(qf) == levels
+    @test eltype(viewprob(qf)) === Float64
+    @test eltype(viewpred(qf)) === Float16
+    @test getprob(paverage(qf)) == levels
+    @test getprob(conformalize(QuantForecasts(zeros(Float16, 3, 2), getobs(pf), levels); window=2)) == levels
+
+    pooled = PointForecasts(Float16[0 0; 2048 2050; 2048 2050; 2048 2048; 0 0], fill(Float16(2048), 5))
+    result = point2quant(pooled, :normal, 2, 0.5; start=4, stop=4)
+    @test getpred(result, 1, 1) === Float16(2047)
+    @test getid(result) == [4]
+end

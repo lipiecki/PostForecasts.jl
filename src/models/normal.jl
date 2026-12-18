@@ -1,20 +1,18 @@
 """
-    Normal([type::Type{F}=Float64]; zeromean::Bool=false) where {F<:AbstractFloat}
-Creates a `Normal{F}<:UniPostModel{F}<:PostModel{F}` model for normal error distribution. Optional keyword argument `zeromean` specifies whether to assume a zero mean.
+    Normal(; zeromean::Bool=false)
+Creates a `Normal<:UniPostModel<:PostModel` model for normal error distribution. Optional keyword argument `zeromean` specifies whether to assume a zero mean.
 """
-struct Normal{F<:AbstractFloat} <: UniPostModel{F}
-    μ::Base.RefValue{F}
-    σ::Base.RefValue{F}
+struct Normal <: UniPostModel
+    μ::Base.RefValue{Float64}
+    σ::Base.RefValue{Float64}
     zeromean::Bool
 
-    Normal(::Type{F}; zeromean::Bool=false) where {F<:AbstractFloat} = new{F}(Ref{F}(0.0), Ref{F}(1.0), zeromean)
+    Normal(; zeromean::Bool=false) = new(Ref(0.0), Ref(1.0), zeromean)
 end
 
-Normal(;zeromean::Bool=false) = Normal(Float64, zeromean=zeromean)
-
-function getmodel(::Type{F}, method::Union{Val{:normal}, Val{:zeronormal}}, params::Vararg) where {F<:AbstractFloat}
+function getmodel(method::Union{Val{:normal}, Val{:zeronormal}}, params::Vararg)
     isempty(params) || _check_window(first(params))
-    return Normal(F; zeromean=method isa Val{:zeronormal})
+    return Normal(; zeromean=method isa Val{:zeronormal})
 end
 
 """
@@ -33,7 +31,7 @@ function getstd(m::Normal)
     return m.σ[]
 end
 
-function _train(m::Normal, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Number})::Nothing
+function _train(m::Normal, X::AbstractVecOrMat{<:Real}, Y::AbstractVector{<:Real})::Nothing
     n = length(Y)
     if m.zeromean
         m.μ[] = 0
@@ -45,28 +43,6 @@ function _train(m::Normal, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Nu
     return nothing
 end
 
-function _predict(m::Normal{F}, input::Number, prob::AbstractFloat) where {F<:AbstractFloat}
-    return input + getmean(m) + getstd(m)*(sqrt(2)*erfinv(2*prob - 1))
-end
-
-function _predict(m::Normal{F}, input::Number, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
-    output = Vector{F}(undef, length(prob))
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
-    end
-    return output
-end
-
-function _predict!(m::Normal, output::AbstractVector{<:AbstractFloat}, input::Number, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input, prob[j])
-    end
-    return nothing
-end
-
-function _predict!(m::Normal, output::AbstractVector{<:AbstractFloat}, input::AbstractVector{<:Number}, prob::AbstractVector{<:AbstractFloat})::Nothing
-    for j in eachindex(output)
-        output[j] = _predict(m, input[begin], prob[j])
-    end
-    return nothing
+function _predict(m::Normal, input::Real, prob::Float64)
+    return input + getmean(m) + getstd(m)*(sqrt(2)*erfinv(2prob - 1))
 end

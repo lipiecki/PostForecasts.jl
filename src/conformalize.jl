@@ -11,16 +11,16 @@ function conformalize(qf::QuantForecasts{F, I}; window::Integer, start::Union{No
     pred = getpred(qf, first:last)
     for t in first:last
         for i in 1:npred(qf)
-            train(model, viewpred(qf, t-window:t-1, i), viewobs(qf, t-window:t-1))
+            _train(model, viewpred(qf, t-window:t-1, i), viewobs(qf, t-window:t-1))
             pred[t-first+1, i] = _predict(model, getpred(qf, t, i), getprob(qf, i))
         end
     end
     sort!(pred, dims=2)
     return QuantForecasts(
         pred,
-        getobs(qf, first:last),
-        getid(qf, first:last),
-        getprob(qf)
+        viewobs(qf, first:last),
+        viewid(qf, first:last),
+        viewprob(qf)
     )
 end
 
@@ -33,7 +33,7 @@ function conformalize!(qf::QuantForecasts{F, I}; window::Integer, start::Union{N
     model = CP(window, abs=false)
     for t in last:-1:first
         for i in 1:npred(qf)
-            train(model, viewpred(qf, t-window:t-1, i), viewobs(qf, t-window:t-1))
+            _train(model, viewpred(qf, t-window:t-1, i), viewobs(qf, t-window:t-1))
             setpred(qf, t, i, _predict(model, getpred(qf, t, i), getprob(qf, i)))
         end
         sort!(viewpred(qf, t))

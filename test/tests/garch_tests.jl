@@ -101,6 +101,8 @@ end
             expected = 2 .+ model.σ[] * model.scale[] .* predict(cp, 0.0, prob)
             @test predict(model, 2.0, prob) ≈ expected
             @test predict(model, 2.0, prob[2]) ≈ expected[2]
+            levels = Float32[2/11, 6/11, 8/11]
+            @test predict(model, 2.0, levels) == predict(model, 2.0, Float64.(levels))
         end
     finally
         for (name, value) in zip(settings, previous)

@@ -45,7 +45,7 @@ function _forecast_bounds(f::Forecasts, window::Integer, start, stop)
     return first, last
 end
 
-function _standardization_params(x::AbstractVector{<:Number}; zeromean::Bool=false)
+function _standardization_params(x::AbstractVector{<:Real}; zeromean::Bool=false)
     n = length(x)
     if !zeromean
         _check_window(n)
@@ -76,11 +76,11 @@ function _zero_constant_weights!(m::Union{LassoQR, SQR})
     return nothing
 end
 
-function normal_cdf(x::Number)
+function normal_cdf(x::Real)
     return 0.5 * (1 + erf(x / sqrt(2)))
 end
 
-function normal_pdf(x::Number)
+function normal_pdf(x::Real)
     return exp(-0.5 * x^2) / sqrt(2 * π)
 end
 
@@ -119,20 +119,28 @@ function _apply_nlopt_result!(initial, candidate, ret::Symbol, loss::Real, model
     return nothing
 end
 
+function _empirical_rank(n, p::Float64, absolute)
+    upper = max(p, 1 - p)
+    r = (n + 1) * (absolute ? 2upper - 1 : upper)
+    tolerance = (n + 1) * eps(Float64)
+    rank = r - floor(r) <= tolerance ? floor(Int, r) : ceil(Int, r)
+    return clamp(rank, 1, n)
+end
+
 function _sample_quantile_generator(absolute::Bool)::Function
     method = get_hyperparam(:sample_quantile)
     if method == :interp
         alpha = get_hyperparam(:quantile_alpha)
         beta = get_hyperparam(:quantile_beta)
         if absolute
-            function absolute_quantile(x::AbstractVector{<:Number}, p::AbstractFloat)
-                p ≈ 0.5 && return zero(promote_type(eltype(x), typeof(p)))
+            function absolute_quantile(x::AbstractVector{<:Real}, p::Float64)
+                p ≈ 0.5 && return 0.0
                 q = quantile(x, abs(2p - 1), sorted=true, alpha=alpha, beta=beta)
                 return p < 0.5 ? -q : q
             end
-            function absolute_quantile(x::AbstractVector{<:Number}, probs::AbstractVector{<:AbstractFloat})
+            function absolute_quantile(x::AbstractVector{<:Real}, probs::AbstractVector{Float64})
                 if all(p -> p ≈ 0.5, probs)
-                    return map(p -> zero(promote_type(eltype(x), typeof(p))), probs)
+                    return zeros(length(probs))
                 end
                 levels = map(p -> abs(2p - 1), probs)
                 corrections = quantile(x, levels, sorted=true, alpha=alpha, beta=beta)
@@ -142,34 +150,15 @@ function _sample_quantile_generator(absolute::Bool)::Function
             end
             return absolute_quantile
         else
-            return function (x::AbstractVector{<:Number}, p::Union{AbstractFloat, AbstractVector{<:AbstractFloat}})
-                return quantile(x, p, sorted=true, alpha=alpha, beta=beta)
-            end
+            return (x, p) -> quantile(x, p, sorted=true, alpha=alpha, beta=beta)
         end
     elseif method == :emp
-        if absolute
-            return function (x::AbstractVector{<:Number}, p::AbstractFloat)
-                p ≈ 0.5 && return zero(eltype(x))
-                n = length(x)
-                r = abs(2p - 1) * (n + 1)
-                tolerance = eps(one(p)) * (n + 1)
-                rank = r - floor(r) <= tolerance ? floor(Int, r) : ceil(Int, r)
-                rank = clamp(rank, 1, n)
-                return p < 0.5 ? -x[rank] : x[rank]
-            end
-        else
-            return function (x::AbstractVector{<:Number}, p::AbstractFloat)
-                n = length(x)
-                p ≈ 0.5 && return median(x)
-                upper = (n + 1) * (p < 0.5 ? 1 - p : p)
-                rank = ceil(Int, isinteger(upper) ? upper : prevfloat(upper))
-                if p < 0.5
-                    rank = n + 1 - rank
-                end
-                return x[clamp(rank, 1, n)]
-            end
+        return function (x::AbstractVector{<:Real}, p::Float64)
+            p ≈ 0.5 && return absolute ? 0.0 : median(x)
+            rank = _empirical_rank(length(x), p, absolute)
+            p > 0.5 && return x[rank]
+            return absolute ? -x[rank] : x[end + 1 - rank]
         end
-    else
-        error("unsupported sample quantile method $(method)")
     end
+    error("unsupported sample quantile method $(method)")
 end

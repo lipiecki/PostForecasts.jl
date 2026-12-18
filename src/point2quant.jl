@@ -40,22 +40,26 @@ point2quant(pf::PointForecasts{F, I}; method, window, quantiles, kwargs...) wher
 function point2quant(pf::PointForecasts{F, I}, method::Symbol, window::Integer, quantiles::AbstractVector{<:AbstractFloat}; start::Union{Nothing, Integer}=nothing, stop::Union{Nothing, Integer}=nothing, retrain::Integer=1) where {F, I}
     first, last = _forecast_bounds(pf, window, start, stop)
     retrain >= 0 || throw(ArgumentError("`retrain` must be non-negative"))
-    prob = Vector{F}(quantiles)
-    pred = zeros(F, last-first+1, length(prob))
-    model = getmodel(Val(method), window, npred(pf), prob)
-    pf = (nreg(model) == 1 && npred(pf) > 1) ? average(pf) : pf
-    for t in first:last
-        if t == first || (retrain > 0 && (t - first) % retrain == 0)
-            _train(model, viewpred(pf, t-window:t-1), viewobs(pf, t-window:t-1))
+    model = getmodel(Val(method), window, npred(pf), quantiles)
+    prob = model isa RegressionModel ? model.prob : _check_levels(_floatdata(quantiles))
+    pred = Matrix{F}(undef, last-first+1, length(prob))
+    rows = first-window:last
+    X = viewpred(pf, rows)
+    X = model isa UniPostModel && npred(pf) > 1 ? mean(Float64, X; dims=2) : _floatdata(X)
+    Y = _floatdata(viewobs(pf, rows))
+    for i in axes(pred, 1)
+        if i == 1 || (retrain > 0 && (i - 1) % retrain == 0)
+            history = i:i+window-1
+            @views _train(model, X[history, :], Y[history])
         end
-        input = viewpred(pf, t)
-        _predict!(model, @view(pred[t-first+1, :]), input, prob)
+        input = @view X[i+window, :]
+        _predict!(model, @view(pred[i, :]), input, prob)
         advance!(model, input)
     end
     return QuantForecasts(
         pred,
-        getobs(pf, first:last),
-        getid(pf, first:last),
+        viewobs(pf, first:last),
+        viewid(pf, first:last),
         prob
     )
 end

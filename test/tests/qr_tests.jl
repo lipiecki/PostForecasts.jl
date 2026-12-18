@@ -83,30 +83,55 @@ end
     end
 end
 
-@testset "Float32 quantile regression" begin
+@testset "Regression precision" begin
     rng = MersenneTwister(32)
-    X = randn(rng, Float32, 60, 2)
-    y = X * Float32[2, 1] + randn(rng, Float32, 60)
-    levels = Float32[0.25, 0.5, 0.75]
-    input = Float32[0.4, -0.3]
-    for M in (QR, iQR, LassoQR, SQR, iSQR)
-        model = M(Float32, 60, 2, levels)
-        reference = M(Float64, 60, 2, levels)
-        train(model, X, y)
-        train(reference, Float64.(X), Float64.(y))
-        @test getweights(model) isa Matrix{Float32}
-        @test getquantprob(model) isa Vector{Float32}
-        @test predict(model, input, 0.5) isa Float32
-        predictions = predict(model, input)
-        @test predictions isa Vector{Float32}
-        @test predictions ≈ predict(reference, input) atol=1e-4
-        output = similar(predictions)
-        predict!(model, output, input)
-        @test output == predictions
-        if M === LassoQR
-            @test getlambdas(model) isa Vector{Float32}
+    for F in (Float16, Float32)
+        X = F.(randn(rng, 60, 2))
+        y = F.(2X[:, 1] + X[:, 2] + randn(rng, 60))
+        input = F[0.4, -0.3]
+        for M in (QR, iQR, LassoQR, SQR, iSQR)
+            levels = F[0.25, 0.5, 0.75]
+            model = M(60, 2, levels)
+            train(model, X, y)
+            @test getweights(model) isa Matrix{Float64}
+            @test getquantprob(model) isa Vector{Float64}
+            @test predict(model, input, 0.5) isa Float64
+            predictions = predict(model, input)
+            @test predictions isa Vector{Float64}
+            output = similar(levels)
+            predict!(model, output, input)
+            @test output == F.(predictions)
+            if M === LassoQR
+                @test getlambdas(model) isa Vector{Float64}
+            end
+            train(model, Float64.(X), Float64.(y))
+            @test predict(model, Float64.(input)) ≈ predictions
         end
-        train(model, Float64.(X), Float64.(y))
-        @test predict(model, input) ≈ predictions atol=1e-4
+    end
+end
+
+@testset "Regression probability matching" begin
+    for M in (QR, LassoQR, SQR)
+        levels = Float32[0.9, 0.9001]
+        model = M(8, 1, levels)
+        train(model, zeros(8), collect(1.:8.))
+        model.W[end, :] .= [1, 2]
+        fitted = predict(model, 0)
+        @test fitted[1] < fitted[2]
+        @test predict(model, 0, levels) == fitted
+        @test predict(model, 0, levels[2]) == fitted[2]
+        @test predict(model, 0, 0.9) == fitted[1]
+        output = zeros(1)
+        predict!(model, output, 0, [0.9001])
+        @test only(output) == fitted[2]
+        @test_throws ArgumentError predict!(model, output, 0, [0.8])
+        @test_throws ArgumentError predict!(model, output, 0, levels)
+        reverse_model = M(8, 1, [0.9, 0.9001])
+        train(reverse_model, zeros(8), collect(1.:8.))
+        @test predict(reverse_model, 0, levels) == predict(reverse_model, 0)
+        @test_throws ArgumentError predict(reverse_model, 0, 0.9002)
+        @test_throws ArgumentError predict(model, 0, 0.8)
+        @test_throws ArgumentError M(8, 1, Float64[])
+        @test_throws ArgumentError M(8, 1, prevfloat(big"1.0"))
     end
 end

@@ -1,28 +1,27 @@
 """
-    getmodel([::Type{<:AbstractFloat}=Float64,] ::Val, params...)
+    getmodel(::Val, params...)
 Helper function that dispatches the model based on the model name passed as `Val`.
 
 ## Available methods
-- `getmodel([type,] Val(:qr), n, m, prob)` for quantile regression
-- `getmodel([type,] Val(:iqr), n, m, prob)` for isotonic quantile regression
-- `getmodel([type,] Val(:lassoqr), n, m, prob)` for lasso quantile regression
-- `getmodel([type,] Val(:sqr), n, m, prob)` for smoothed quantile regression
-- `getmodel([type,] Val(:isqr), n, m, prob)` for isotonic smoothed quantile regression
-- `getmodel([type,] Val(:cp), n)` for Conformal Prediction
-- `getmodel([type,] Val(:hs), n)` for Conformal Prediction with non-symmetric errors (a.k.a. Historical Simulation)
-- `getmodel([type,] Val(:idr), n, m)` for Isotonic Distributional Regression
-- `getmodel([type,] Val(:normal))` for Normal distribution of errors
-- `getmodel([type,] Val(:zeronormal))` for Normal distribution of errors with fixed mean equal to 0
-- `getmodel([type,] Val(:garch), n)` for GARCH with normally distributed errors
-- `getmodel([type,] Val(:fhs), n)` for GARCH with filtered historical simulation
-- `getmodel([type,] Val(:sfhs), n)` for GARCH with symmetric filtered historical simulation
+- `getmodel(Val(:qr), n, m, prob)` for quantile regression
+- `getmodel(Val(:iqr), n, m, prob)` for isotonic quantile regression
+- `getmodel(Val(:lassoqr), n, m, prob)` for lasso quantile regression
+- `getmodel(Val(:sqr), n, m, prob)` for smoothed quantile regression
+- `getmodel(Val(:isqr), n, m, prob)` for isotonic smoothed quantile regression
+- `getmodel(Val(:cp), n)` for Conformal Prediction
+- `getmodel(Val(:hs), n)` for Conformal Prediction with non-symmetric errors (a.k.a. Historical Simulation)
+- `getmodel(Val(:idr), n, m)` for Isotonic Distributional Regression
+- `getmodel(Val(:normal))` for Normal distribution of errors
+- `getmodel(Val(:zeronormal))` for Normal distribution of errors with fixed mean equal to 0
+- `getmodel(Val(:garch), n)` for GARCH with normally distributed errors
+- `getmodel(Val(:fhs), n)` for GARCH with filtered historical simulation
+- `getmodel(Val(:sfhs), n)` for GARCH with symmetric filtered historical simulation
 
 where `n` is the length of the training window (at least two observations), `m` is the number of regressors and `prob` is the probability (scalar value or vector).
 
 Return an appropriate `PostModel`.
 """
-getmodel(modelname::Val, params::Vararg) = getmodel(Float64, modelname, params...)
-getmodel(::Type{<:AbstractFloat}, ::Val, ::Vararg) = throw(ArgumentError("provided model name not recognized"))
+getmodel(::Val, ::Vararg) = throw(ArgumentError("provided model name not recognized"))
 
 """
     nreg(m::PostModel)
@@ -108,4 +107,4 @@ Advance the state of `model` by one step, optionally passing `input`. The defaul
 
 For `GARCH`, call `advance!(model)` between predictions at successive horizons. The update uses the current variance forecast in place of the unknown squared error. `point2quant` calls `advance!` after each prediction.
 """
-advance!(::PostModel, ::Vararg{Union{Number, AbstractVector{<:Number}}})::Nothing = nothing
+advance!(::PostModel, ::Vararg{Union{Real, AbstractVector{<:Real}}})::Nothing = nothing
