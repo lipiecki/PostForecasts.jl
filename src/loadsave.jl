@@ -14,7 +14,7 @@ function loaddata(dataset::Symbol)
     if dataset ∈ keys(PANGU)
         loaddlm(joinpath(@__DIR__, "..", "data", "pangu", PANGU[dataset][1]), idcol=1, predcol = PANGU[dataset][2], obscol = PANGU[dataset][3], colnames=true)
     elseif dataset ∈ keys(EPEX)
-        loaddlm(joinpath(@__DIR__, "..", "data", "epex", EPEX[dataset]), idcol=1, obscol=2, colnames=true)
+        loaddlm(joinpath(@__DIR__, "..", "data", "epex", EPEX[dataset]), idcol=1, obscol=2)
     else
         throw(ArgumentError("$(dataset) is not a valid dataset name"))
     end

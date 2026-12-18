@@ -7,7 +7,7 @@ The EPEX dataset consists of hourly forecasts of wholesale electricity prices in
 - day-ahead predictions of the system-wide load,  
 - day-ahead predictions of wind and solar generation.
 
-The parameters are estimated separately for each of the 4 training window lengths, i.e., 56, 84, 1092 and 1456 most recent days, and employ cross-validation for selecting a regularization penalty. The dataset is partitioned into 24 time series corresponding to different hours of the day and spans a 5-year period (2019-2023). The following snippet loads the `PointForecasts` of EPEX prices for the 20-th trading hour of the day-ahead market (19:00):
+The parameters are estimated separately for each of the 4 training window lengths, i.e., 56, 84, 1092 and 1456 most recent days, and employ cross-validation for selecting a regularization penalty. Each of the 24 hourly series contains 1,831 daily observations from December 27, 2018 through December 31, 2023. The following snippet loads the `PointForecasts` of EPEX prices for the 20-th trading hour of the day-ahead market (19:00):
 ```julia
 pf::PointForecasts = loaddata(:epex20)
 ```

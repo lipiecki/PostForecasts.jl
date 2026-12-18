@@ -17,9 +17,9 @@ QuantForecasts
 ```julia
 pf = loaddata(:epex1);
 firstday = pf[1]
-#(pred = [27.640966097698737, 24.423563275081627, 23.54144377224293, 25.061033846927558], obs = 10.07, id = 20190101)
+#(pred = [46.41906036816662, 45.87372981966579, 46.991437691108096, 46.49406372833302], obs = 47.41, id = 20181227)
 firstweek = pf[1:7]
-#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20190101 and 20190107
+#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20181227 and 20190102
 ```
 
 ## Label-based indexing and slicing
@@ -27,12 +27,12 @@ Since `PointForecasts` and `QuantForecasts` objects have `id` field storing an i
 
 ```julia
 pf = loaddata(:epex1);
-firstday = pf(20190101)
-#(pred = [27.640966097698737, 24.423563275081627, 23.54144377224293, 25.061033846927558], obs = 10.07, id = 20190101)
-firstweek = pf([20190101, 20190102, 20190103, 20190104, 20190105, 20190106, 20190107])
-#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20190101 and 20190107
-firstweek2 = pf(20190101, 20190107) # same as `firstweek`
-#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20190101 and 20190107
+firstday = pf(20181227)
+#(pred = [46.41906036816662, 45.87372981966579, 46.991437691108096, 46.49406372833302], obs = 47.41, id = 20181227)
+firstweek = pf([20181227, 20181228, 20181229, 20181230, 20181231, 20190101, 20190102])
+#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20181227 and 20190102
+firstweek2 = pf(20181227, 20190102) # same as `firstweek`
+#PointForecasts{Float64, Int64} with a pool of 4 forecasts at 7 timesteps, between 20181227 and 20190102
 ```
 
 ## Methods
