@@ -1,6 +1,6 @@
 name = "PostForecasts"
 uuid = "b2f9963d-2794-4afd-bb03-e604c489c349"
-version = "0.1.2"
+version = "0.2.0"
 authors = ["lipiecki <arkadiusz.lipiecki@pwr.edu.pl>"]
 
 [deps]
