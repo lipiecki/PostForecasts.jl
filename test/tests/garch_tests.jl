@@ -82,3 +82,29 @@ end
         @test params == candidate
     end
 end
+
+@testset "Filtered GARCH sample quantiles" begin
+    settings = (:sample_quantile, :quantile_alpha, :quantile_beta)
+    previous = get_hyperparam.(settings)
+    try
+        set_hyperparam(:quantile_alpha, 0.0)
+        set_hyperparam(:quantile_beta, 0.0)
+        errors = [-2., 4., -1., 5., -8., 3., 6., -7., 12., 9.]
+        prob = [0.1, 0.27, 0.5, 0.73, 0.9]
+        for method in (:interp, :emp), absolute in (false, true)
+            set_hyperparam(:sample_quantile, method)
+            model = GARCH(length(errors); filter=true, abs=absolute)
+            cp = CP(length(errors); abs=absolute)
+            train(model, zeros(length(errors)), errors)
+            train(cp, zeros(length(errors)), model.scores)
+            set_hyperparam(:sample_quantile, method == :emp ? :interp : :emp)
+            expected = 2 .+ model.σ[] * model.scale[] .* predict(cp, 0.0, prob)
+            @test predict(model, 2.0, prob) ≈ expected
+            @test predict(model, 2.0, prob[2]) ≈ expected[2]
+        end
+    finally
+        for (name, value) in zip(settings, previous)
+            set_hyperparam(name, value)
+        end
+    end
+end

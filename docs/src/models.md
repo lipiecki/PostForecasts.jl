@@ -50,7 +50,7 @@ getscores
 
 ### Sample quantile methods
 
-Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibration scores. The setting also applies to `point2quant` with `:cp` or `:hs` and to `conformalize` and `conformalize!`.
+Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibration scores. The setting also applies to `point2quant` with `:cp`, `:hs`, `:fhs` or `:sfhs` and to `conformalize` and `conformalize!`.
 
 | `:sample_quantile` | Computation |
 | --- | --- |
@@ -59,8 +59,10 @@ Use [`set_hyperparam`](@ref) to select how `CP` computes quantiles of its calibr
 
 For `:emp`, let `n` be the number of sorted calibration scores and `p` the requested forecast quantile level. Ranks are one-based and clamped to `1:n`. Both modes treat probabilities approximately equal to `0.5` as the midpoint.
 
-- With absolute scores (`:cp`), use `ceil((n + 1) * abs(2p - 1))`. Before rounding up, treat values within `(n + 1) * eps(one(p))` above an integer as that integer to avoid rounding errors at rank boundaries. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
-- With signed scores (`CP(n; abs=false)`, `:hs`, `conformalize`, and `conformalize!`), add the score at rank `n + 1 - ceil((n + 1) * (1 - p))` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median. To account for floating-point rounding, a value one representable step above an integer is treated as that integer before applying `ceil`.
+- With absolute scores (`:cp` and `:sfhs`), use `ceil((n + 1) * abs(2p - 1))`. Before rounding up, treat values within `(n + 1) * eps(one(p))` above an integer as that integer to avoid rounding errors at rank boundaries. Subtract the selected score below `0.5`, add it above `0.5`, and return the point forecast at `0.5`.
+- With signed scores (`CP(n; abs=false)`, `:hs`, `:fhs`, `conformalize`, and `conformalize!`), add the score at rank `n + 1 - ceil((n + 1) * (1 - p))` below `0.5` or `ceil((n + 1) * p)` above `0.5`. At `0.5`, add the sample median. To account for floating-point rounding, a value one representable step above an integer is treated as that integer before applying `ceil`.
+
+For FHS and SFHS, the selected correction is multiplied by the forecast standard deviation before it is added to the point forecast.
 
 Complementary levels select mirrored ranks, so signed scores symmetric about zero give symmetric corrections around the point forecast. For example, with scores `-3:3`, the levels `0.25` and `0.75` select ranks 2 and 6, giving corrections of `-2` and `+2`.
 
@@ -164,11 +166,11 @@ $$\hat{\sigma}^2_{t+1}=(\alpha+\beta)\hat{\sigma}^2_{t} + \omega$$
 When calling `predict` directly, call [`advance!`](@ref) between forecast horizons to apply this update. `point2quant` advances the model automatically between time steps and refits it on the requested schedule.
 
 ### Quantile Forecasts
-The `filter` and `abs` keywords select how GARCH converts forecast error volatility into quantiles.
+The `filter` and `abs` keywords select how GARCH converts forecast error volatility into quantiles. FHS and SFHS use the same [sample quantile methods](#Sample-quantile-methods) as CP. Set the hyperparameters before constructing the model.
 
 - `filter=false` (default, `:garch`) adds quantiles of $\mathcal{N}(0, \hat{\sigma}^2_t)$ to the point forecast.
-- `filter=true, abs=false` (`:fhs`) uses empirical quantiles of signed standardized forecast errors, scales them by $\hat{\sigma}_t$, and adds them to the point forecast.
-- `filter=true, abs=true` (`:sfhs`) uses empirical quantiles of absolute standardized forecast errors to form symmetric quantiles around the point forecast, scaled by $\hat{\sigma}_t$.
+- `filter=true, abs=false` (`:fhs`) uses sample quantiles of signed standardized forecast errors, scales them by $\hat{\sigma}_t$, and adds them to the point forecast.
+- `filter=true, abs=true` (`:sfhs`) uses sample quantiles of absolute standardized forecast errors to form symmetric quantiles around the point forecast, scaled by $\hat{\sigma}_t$.
 
 ```@docs
 GARCH

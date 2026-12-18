@@ -5,14 +5,14 @@ If optimization stops before convergence, training warns and uses the returned p
 If any parameter is NaN, training warns and uses the initial GARCH parameters instead.
 
 ## Optional keyword arguments
-- `filter::Bool` specifies whether to use filtered empirical distribution of standardized residuals for prediction. The default value is `false`.
+- `filter::Bool` specifies whether to use sample quantiles of standardized residuals. Filtered models use the same sample quantile settings as `CP` at construction. The default value is `false`.
 - `abs::Bool` specifies whether to use absolute values of standardized residuals for prediction. The default value is `false`. Relevant only if `filter` is set to `true`.
 - `abstol::Float64` specifies the absolute tolerance for the optimization algorithm. The default value is set by the hyperparameter `:abstol`.
 - `reltol::Float64` specifies the relative tolerance for the optimization algorithm. The default value is set by the hyperparameter `:reltol`.
 - `maxeval::Int` specifies the maximum number of evaluations for the optimization algorithm. The default value is set by the hyperparameter `:maxeval`.
 - `nloptalg::Symbol` specifies the optimization algorithm to be used. The default value is set by the hyperparameter `:garch_solver`.
 """
-struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
+struct GARCH{F<:AbstractFloat, Q} <: UniPostModel{F}
     errors::Vector{F}
     scores::Vector{F}
     scale::Base.RefValue{F}
@@ -21,6 +21,7 @@ struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
     opt::Opt
     filter::Bool
     abs::Bool
+    sample_quantile::Q
     delta::Float64
     function GARCH(::Type{F}, n::Integer; 
             filter::Bool=false, abs::Bool=false, 
@@ -33,7 +34,8 @@ struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
         NLopt.xtol_abs!(opt, abstol)
         NLopt.xtol_rel!(opt, reltol)
         NLopt.nlopt_set_maxeval(opt, maxeval)
-        new{F}(
+        estimator = filter ? _sample_quantile_generator(abs) : nothing
+        new{F, typeof(estimator)}(
             Vector{F}(undef, n),
             Vector{F}(undef, n),
             Ref{F}(1.0),
@@ -42,6 +44,7 @@ struct GARCH{F<:AbstractFloat} <: UniPostModel{F}
             opt,
             filter,
             abs,
+            estimator,
             1e-7
         )
     end
@@ -132,20 +135,11 @@ function _train(m::GARCH, X::AbstractVecOrMat{<:Number}, Y::AbstractVector{<:Num
     return nothing
 end
 
-function _predict(m::GARCH{F}, input::Number, prob::AbstractFloat) where {F<:AbstractFloat}
+function _predict(m::GARCH, input::Number, prob::AbstractFloat)
     iszero(m.scale[]) && return input
     σ = m.σ[]*m.scale[]
-    if m.filter 
-        if m.abs
-            sgn::F = prob ≈ 0.5 ? 0.0 : (prob < 0.5 ? -1.0 : 1.0)
-			output = input + σ*sgn*quantile(m.scores, (2prob - 1)sgn, sorted=true, alpha=1, beta=1)
-        else
-			output = input + σ*quantile(m.scores, prob, sorted=true, alpha=1, beta=1)
-        end
-    else
-        output = input + σ*(sqrt(2)*erfinv(2*prob - 1))
-    end
-    return output
+    q = m.filter ? m.sample_quantile(m.scores, prob) : sqrt(2)*erfinv(2*prob - 1)
+    return input + σ*q
 end
 
 function _predict(m::GARCH{F}, input::Number, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
