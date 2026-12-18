@@ -1,10 +1,12 @@
 abstract type Forecasts{F<:AbstractFloat, I<:Integer} end
 
 """
-    PointForecasts(pred::AbstractVecOrMat{F}, obs::AbstractVector{F}[, id::AbstractVector{I}]) where {F<:AbstractFloat, I<:Integer}
+    PointForecasts(pred, obs[, id])
 Create `PointForecasts{F, I}` for storing the series of point `pred`ictions, along with the `obs`ervations and `id`entifiers.
 
 The shape of `pred` should be such that `pred[t, i]` is the prediction for time `t` from the forecaster `i`.
+
+`pred` is a floating-point vector or matrix, and `obs` is a floating-point vector. The constructor promotes their element types to a common floating-point type.
 
 If `id` is not provided, it will default to `1:length(obs)`.
 """
@@ -22,17 +24,19 @@ struct PointForecasts{F<:AbstractFloat, I<:Integer} <: Forecasts{F, I}
     end
 end
 
-PointForecasts(pred::AbstractVector{F}, obs::AbstractVector{F}, id::AbstractVector{I}) where {F<:AbstractFloat, I<:Integer} =
+PointForecasts(pred::AbstractVector{<:AbstractFloat}, obs::AbstractVector{<:AbstractFloat}, id::AbstractVector{<:Integer}) =
     PointForecasts(reshape(pred, length(pred), 1), obs, id)
 
-PointForecasts(pred::AbstractVecOrMat{F}, obs::AbstractVector{F}) where {F<:AbstractFloat} =
+PointForecasts(pred::AbstractVecOrMat{<:AbstractFloat}, obs::AbstractVector{<:AbstractFloat}) =
     PointForecasts(pred, obs, 1:length(obs))
 
 """
-    QuantForecasts(pred::AbstractMatrix{F}, obs::AbstractVector{F}[, id::AbstractVector{I}, prob::Union{F, AbstractVector{F}}]) where {F<:AbstractFloat, I<:Integer}
+    QuantForecasts(pred, obs[, id][, prob])
 Create `QuantForecasts{F, I}` for storing the series of probabilistic `pred`ictions, represented as quantiles of predictive distribution at specified `prob`abilities, along with the `obs`ervations and `id`entifiers.
 
 The shape of `pred` should be such that `pred[t, i]` is the prediction for time `t` of the `prob[i]`-quantile.
+
+`pred` is a floating-point matrix or, for a single quantile, a floating-point vector with an explicit `prob`. `obs` is a floating-point vector. `prob` is a floating-point scalar or vector. The constructor promotes the floating-point inputs to a common element type.
 
 If `id` is not provided, it will default to `1:length(obs)`.
 If `prob` is not provided, it will default to `size(pred, 2)` equidistant quantiles.
@@ -83,7 +87,13 @@ QuantForecasts(pred::AbstractVecOrMat{<:AbstractFloat}, obs::AbstractVector{<:Ab
 QuantForecasts(pred::AbstractVecOrMat{<:AbstractFloat}, obs::AbstractVector{<:AbstractFloat}) =
     QuantForecasts(pred, obs, 1:length(obs))
 
-Base.show(io::IO, f::Forecasts) = println(io, typeof(f), " with a pool of ", npred(f),  " forecast(s) at ", length(f), " timesteps, between ", f.id[begin], " and ", f.id[end])
+function Base.show(io::IO, f::Forecasts)
+    print(io, typeof(f), " with a pool of ", npred(f), " forecast(s) at ", length(f), " timesteps")
+    if length(f) > 0
+        print(io, ", between ", first(f.id), " and ", last(f.id))
+    end
+    println(io)
+end
 
 function Base.length(f::Forecasts)
     return length(f.obs)

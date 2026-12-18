@@ -1,6 +1,8 @@
+_average_type(fs) = mapreduce(f -> eltype(f.pred), promote_type, fs)
+
 """
     average(pf; agg::Symbol=:mean)
-Average the pool of point pred from `pf`. Return `PointForecasts` containing averaged forecasts, keyword argument `agg` specifies whether to average using simple mean (`:mean`) or median (`:median`).
+Average the pool of point predictions from `pf`. Return `PointForecasts` containing averaged forecasts, keyword argument `agg` specifies whether to average using simple mean (`:mean`) or median (`:median`).
 
 ## Methods
 - `average(pf::PointForecasts)` to average the pool of forecasts in `pf`
@@ -24,11 +26,12 @@ end
 
 function average(pfs::AbstractVector{<:PointForecasts}; agg::Symbol=:mean)
     checkmatch(pfs)
-    m = sum(npred.(pfs)) 
+    m = sum(npred, pfs)
     m > 1 || return pfs[begin]
     (agg == :mean || agg == :median) || throw(ArgumentError("$(agg) is not a viable aggregation scheme"))
-    avepred = Vector{Float64}(undef, length(pfs[begin]))
-    auxiliary = Vector{Float64}(undef, m)
+    F = _average_type(pfs)
+    avepred = Vector{F}(undef, length(pfs[begin]))
+    auxiliary = Vector{F}(undef, m)
     for t in eachindex(pfs[begin])
         i = 0
         for pf in pfs
@@ -44,10 +47,8 @@ function average(pfs::AbstractVector{<:PointForecasts}; agg::Symbol=:mean)
         getid(pfs[begin]))
 end
 
-function average(pfs::Vararg{PointForecasts, N}; agg::Symbol=:mean) where N
-    v = Vector{PointForecasts}(undef, N)
-    v .= pfs
-    average(v; agg=agg)
+function average(pfs::PointForecasts...; agg::Symbol=:mean)
+    average(collect(pfs); agg)
 end
 
 """
@@ -65,37 +66,38 @@ If `quantiles` argument is not provided, the function will default to the quanti
 """
 paverage(qfs::AbstractVector{<:QuantForecasts}; quantiles=getprob(first(qfs))) = paverage(qfs, quantiles)
 
-function paverage(qfs::Vararg{QuantForecasts, N}; quantiles) where N
-    v = Vector{QuantForecasts}(undef, N)
-    v .= qfs
-    paverage(v, quantiles) 
+function paverage(qfs::QuantForecasts...; quantiles=getprob(first(qfs)))
+    paverage(collect(qfs); quantiles)
 end
 
 function paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractVector{<:AbstractFloat})
     checkmatch(qfs)
     issorted(quantiles) || throw(ArgumentError("`quantiles` vector has to be sorted"))
     (quantiles[begin] > 0.0 && quantiles[end] < 1.0) || throw(ArgumentError("elements of `quantiles` must belong to an open (0, 1) interval"))
-    prob = Vector{Float64}(quantiles)
-    pred = Matrix{Float64}(undef, length(qfs[begin]), length(prob))
-    y = Vector{Float64}(undef, sum(npred(qf) for qf in qfs))
-    Δcdf = Vector{Float64}(undef, length(y))
+    F = _average_type(qfs)
+    prob = Vector{F}(quantiles)
+    pred = Matrix{F}(undef, length(qfs[begin]), length(prob))
+    y = Vector{F}(undef, sum(npred(qf) for qf in qfs))
+    # Accumulate probabilities at least in Float64 to avoid early threshold crossings.
+    T = promote_type(F, Float64)
+    Δcdf = Vector{T}(undef, length(y))
     for t in eachindex(qfs[begin])
         i = 1
         for qf in qfs
             for j in 1:npred(qf)
                 y[i] = getpred(qf, t, j)
-                Δcdf[i] = getprob(qf, j) - ((j > 1) ? getprob(qf, j-1) : 0.0)
+                Δcdf[i] = T(getprob(qf, j)) - (j > 1 ? T(getprob(qf, j-1)) : zero(T))
                 i += 1
             end
         end
-        Δcdf /= length(qfs)
+        Δcdf ./= length(qfs)
         i = 1
-        cdf = 0.0
-        ỹ = -Inf
+        cdf = zero(T)
+        ỹ = F(-Inf)
         for j in sortperm(y)
             cdf += Δcdf[j]
             ỹ = y[j]
-            while cdf >= prob[i] || cdf ≈ prob[i]
+            while cdf >= prob[i] || cdf ≈ T(prob[i])
                 pred[t, i] = ỹ
                 i == lastindex(prob) && @goto loopend
                 i += 1
@@ -114,7 +116,7 @@ end
 
 paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::AbstractFloat) = paverage(qfs, [quantiles])
 
-paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::Integer) = paverage(qfs, equidistant(quantiles))
+paverage(qfs::AbstractVector{<:QuantForecasts}, quantiles::Integer) = paverage(qfs, equidistant(quantiles, _average_type(qfs)))
 
 """
     qaverage(qfs::AbstractVector{<:QuantForecasts})
@@ -126,7 +128,7 @@ Return `QuantForecasts` containing quantile predictions at the same quantile lev
 """
 function qaverage(qfs::AbstractVector{<:QuantForecasts})
     checkmatch(qfs; checkpred=true)
-    pred = zeros(length(qfs[begin]), npred(qfs[begin]))
+    pred = zeros(_average_type(qfs), length(qfs[begin]), npred(qfs[begin]))
     for t in eachindex(qfs[begin])
         for i in 1:npred(qfs[begin])
             for qf in qfs
@@ -134,7 +136,7 @@ function qaverage(qfs::AbstractVector{<:QuantForecasts})
             end
         end
     end
-    pred /= length(qfs)
+    pred ./= length(qfs)
     return QuantForecasts(
         pred,
         getobs(qfs[begin]),
@@ -143,8 +145,6 @@ function qaverage(qfs::AbstractVector{<:QuantForecasts})
     )
 end
 
-function qaverage(qfs::Vararg{QuantForecasts, N}) where N
-    v = Vector{QuantForecasts}(undef, N)
-    v .= qfs
-    qaverage(v)
+function qaverage(qfs::QuantForecasts...)
+    qaverage(collect(qfs))
 end
