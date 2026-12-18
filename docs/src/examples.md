@@ -71,9 +71,9 @@ The script corresponding to this example can be found in `examples/postprocess.j
 ## Different flavors of quantile regression
 There are multiple approaches to applying quantile regression to a pool of point forecasts, here we compare four of them, which can be readily computed using the **PostForecasts.jl** package.
 
-The code below shows how to compute probabilistic forecasts of day-ahead electricity prices at 7pm for the entire 2021 from point forecasts stored in the [EPEX dataset](datasets.md#EPEX), using four variants of quantile regression and a one-year training window.
+We forecast the 7 pm day-ahead electricity price for every day of 2021 using four variants of quantile regression and the [EPEX dataset](datasets.md#EPEX). Each forecast uses the previous 365 observations. Since 2020 was a leap year, we set `start=20210101` explicitly.
 
-```
+```julia
 using PostForecasts
 
 pf = loaddata(:epex20)
@@ -84,25 +84,26 @@ qf = Dict()
 ### QRA
 **Q**uantile **R**egression **A**veraging - each point forecast is treated as a separate regressor in a multivariate quantile regression - $\hat{q}_{\tau|\hat{y}^{(1)}, ..., \hat{y}^{(m)}} = \beta^{(\tau)}_0 + \beta^{(\tau)}_1\hat{y}^{(1)} + ... + \beta^{(\tau)}_m\hat{y}^{(m)}$
 ```julia
-qf["QRA"] = point2quant(pf, method=:qr, window=365, quantiles=9)
+qf["QRA"] = point2quant(pf, method=:qr, window=365, start=20210101, quantiles=9)
 ```
 
 ### QRM
 **Q**uantile **R**egression **M**achine - point forecasts are averaged and treated as a single regressor in a univariate quantile regression - $\hat{q}_{\tau|\hat{y}^{(1)}, ..., \hat{y}^{(m)}} = \beta^{(\tau)}_0 + \beta^{(\tau)}_1 \frac{1}{m}\sum_{i=1}^m{\hat{y}^{(i)}}$
 ```julia
-qf["QRM"] = point2quant(average(pf), method=:qr, window=365, quantiles=9)
+qf["QRM"] = point2quant(average(pf), method=:qr, window=365, start=20210101, quantiles=9)
 ```
 
 ### QRF
 **Q**uantile **R**egression with probability (**F**) averaging - each point forecast is treated as a regressor of a univariate quantile regression, the output distributions of `m` quantile regressions are averaged over probabilities
 ```julia
-qf["QRF"] = paverage(point2quant.(decouple(pf), method=:qr, window=365, quantiles=9))
+individual = point2quant.(decouple(pf), method=:qr, window=365, start=20210101, quantiles=9)
+qf["QRF"] = paverage(individual)
 ```
 
 ### QRQ
 **Q**uantile **R**egression with **Q**uantile averaging - each point forecast is treated as a regressor of a univariate quantile regression, the output distributions of `m` quantile regressions are averaged over quantiles
 ```julia
-qf["QRQ"] = qaverage(point2quant.(decouple(pf), method=:qr, window=365, quantiles=9))
+qf["QRQ"] = qaverage(individual)
 ```
 
 Then we can print the resulting CRPS of the computed forecasts:
@@ -117,28 +118,28 @@ which should generate the following output:
 ```
 Method 	| CRPS 
 --------------------
-QRA 	| 10.464
-QRM 	| 10.229
-QRF 	| 10.308
-QRQ 	| 10.285
+QRA	| 10.485
+QRM	| 10.244
+QRF	| 10.326
+QRQ	| 10.301
 ```
 The script corresponding to this example can be found in `examples/quantregs.jl`.
 
 ## Conformalizing weather forecasts
-In this example we show how to conformalize quantile forecasts to improve the coverage of predictive distributions of weather variables from the [PANGU dataset](datasets.md#PANGU) postprocessed using IDR, and visualize the miscoverage, i.e., the difference between nominal and empirical coverage, with respect to the quantile levels.
+We compare IDR forecasts before and after conformalization using the [PANGU dataset](datasets.md#PANGU). We measure miscoverage as empirical coverage minus nominal coverage, in percentage points.
 
 We will first load the dataset (select the target variable and the lead time of point predictions):
 ```julia
 using PostForecasts
 
-variable = :u10 # u10, c10, t2m, t850 or z500
+variable = :u10 # u10, v10, t2m, t850 or z500
 leadtime = 24   # between 0 and 186, divisible by 6
 
 pf = loaddata(Symbol(:pangu, leadtime, variable))
 ```
-Then, using the `point2quant` function, we compute the quantile forecasts `qf` for 9 deciles using IDR with a training window of 365 days and calculate its miscoverage with the help of the `coverage` function:
+We estimate the nine deciles with IDR using a rolling window of 365 observations and calculate miscoverage at each level.
 ```julia
-qf = point2quant(pf, method=:idr, window=364, quantiles=9)
+qf = point2quant(pf, method=:idr, window=365, quantiles=9)
 miscoverageIDR = (coverage(qf) - getprob(qf)).*100
 ```
 Now, we can conformalize forecasts stored in `qf` and calculate the miscoverage of conformalized quantiles:
@@ -146,20 +147,17 @@ Now, we can conformalize forecasts stored in `qf` and calculate the miscoverage 
 conformalize!(qf, window=182)
 miscoverageConformalizedIDR = (coverage(qf) - getprob(qf)).*100
 ```
-Note that we used the in-place method `conformalize!`, which will leave the first 182 unconformalized predictions in `qf`, ensuring that the we compare the results on the same time period.
+Both calculations cover the same forecast period, including the first 182 forecasts, which `conformalize!` leaves unchanged.
 
 Finally, we generate a barplot representing the miscoverage for every forecasted quantile level:
 ```julia
 using Plots
+theme(:dark)
 plot(xlabel="Quantile level (%)", ylabel="Miscoverage (%)", framestyle=:grid, xticks = 10:10:90)
-
-qf = point2quant(pf, method=:idr, window=365, quantiles=9)
-bar!(getprob(qf).*100, (coverage(qf)-getprob(qf)).*100, linewidth=0, color=colorant"#bcbddc", label="IDR") 
-
-conformalize!(qf, window=182)
-bar!(getprob(qf).*100, (coverage(qf)-getprob(qf)).*100, linewidth=0, color=colorant"#756bb1", label="Conformalized IDR")
+bar!(getprob(qf).*100, miscoverageIDR, linewidth=0, color=colorant"#bcbddc", label="IDR")
+bar!(getprob(qf).*100, miscoverageConformalizedIDR, linewidth=0, color=colorant"#756bb1", label="Conformalized IDR")
 ```
-The resulting plots shows that the conformalization helped to significantly decrease the miscoverage of IDR predictions, leading to better calibrated quantile forecasts, especially at extreme levels (0.1 and 0.9):
+The plot compares miscoverage at each decile. Values closer to zero indicate better calibration.
 ![image](images/conformalize.png)
 
 The script corresponding to this example can be found in `examples/conformalize.jl`.
