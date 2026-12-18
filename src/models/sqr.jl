@@ -23,14 +23,14 @@ struct SQR{F<:AbstractFloat} <: MultiPostModel{F}
     residuals::Vector{F}
 
     # variables for constructing a linear programming problem
-    solutions::Vector{F}
-    h::Vector{F}
+    solutions::Vector{Float64}
+    h::Vector{Float64}
     H::Matrix{F}
-    bounds::Vector{F}
-    lpmodel::GenericModel{F}
+    bounds::Vector{Float64}
+    lpmodel::JuMP.Model
 
     # variables for nonlinear optimization of the smoothing step
-    params::Vector{F}
+    params::Vector{Float64}
     opt::Opt
     
     function SQR(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat}; 
@@ -40,10 +40,7 @@ struct SQR{F<:AbstractFloat} <: MultiPostModel{F}
         _check_window(n)
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
-        lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)
-        _config_solver_threads(lpmodel)
-        set_silent(lpmodel)
-        set_string_names_on_creation(lpmodel, false)
+        lpmodel = _highs_model()
         
         opt = NLopt.Opt(nloptalg, r + 1)
         NLopt.xtol_abs!(opt, abstol)
@@ -55,12 +52,12 @@ struct SQR{F<:AbstractFloat} <: MultiPostModel{F}
             Vector{F}(undef, r + 1),
             Vector{F}(undef, r + 1),
             Vector{F}(undef, n),
-            Vector{F}(undef, r + 1 + 2n),
-            Vector{F}(undef, r + 1 + 2n),
+            Vector{Float64}(undef, r + 1 + 2n),
+            Vector{Float64}(undef, r + 1 + 2n),
             Matrix{F}(undef, n, r + 1 + 2n),
-            convert(Vector{F}, [-Inf.*ones(r + 1); zeros(2n)]),
+            [fill(-Inf, r + 1); zeros(2n)],
             lpmodel,
-            Vector{F}(undef, r + 1),
+            Vector{Float64}(undef, r + 1),
             opt
         )
     end

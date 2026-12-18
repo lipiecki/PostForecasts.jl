@@ -8,26 +8,23 @@ struct QR{F<:AbstractFloat} <: MultiPostModel{F}
     W::Matrix{F} # weights of quantile regressions
 
     # variables for constructing a linear programming problem
-    solutions::Vector{F}
-    h::Vector{F}
+    solutions::Vector{Float64}
+    h::Vector{Float64}
     H::Matrix{F}
-    bounds::Vector{F}
-    lpmodel::GenericModel{F}
+    bounds::Vector{Float64}
+    lpmodel::JuMP.Model
 
     function QR(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat}) where {F<:AbstractFloat}
         _check_window(n)
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
-        lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)
-        _config_solver_threads(lpmodel)
-        set_silent(lpmodel)
-        set_string_names_on_creation(lpmodel, false)
+        lpmodel = _highs_model()
         new{F}(convert(Vector{F}, prob), 
             Matrix{F}(undef, r + 1, length(prob)), 
-            Vector{F}(undef, r + 1 + 2n),
-            Vector{F}(undef, r + 1 + 2n),
+            Vector{Float64}(undef, r + 1 + 2n),
+            Vector{Float64}(undef, r + 1 + 2n),
             Matrix{F}(undef, n, r + 1 + 2n),
-            convert(Vector{F}, [-Inf.*ones(r + 1); zeros(2n)]),
+            [fill(-Inf, r + 1); zeros(2n)],
             lpmodel)
     end
 

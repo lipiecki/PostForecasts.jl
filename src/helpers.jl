@@ -91,13 +91,18 @@ function _autodiff(f::Function)
     end
 end
 
-function _config_solver_threads(model::GenericModel)
+# HiGHS requires Float64 even when the forecast model stores Float32 weights.
+function _highs_model()
+    model = JuMP.Model(HiGHS.Optimizer, add_bridges=false)
     nthreads = get_hyperparam(:highs_nthreads)
     if nthreads > 0
         Threads.threadid() > 1 && error("configuring HiGHS parallelization is not thread-safe, construct the model in the main thread or set `highs_nthreads` to 0 for default behavior")
         Highs_resetGlobalScheduler(1)
         set_attribute(model, MOI.NumberOfThreads(), nthreads)
     end
+    set_silent(model)
+    set_string_names_on_creation(model, false)
+    return model
 end
 
 function _apply_nlopt_result!(initial, candidate, ret::Symbol, loss::Real, model::Symbol; quantile=nothing)

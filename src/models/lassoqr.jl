@@ -18,12 +18,12 @@ struct LassoQR{F<:AbstractFloat} <: MultiPostModel{F}
     zstd::Vector{F}
 
     # variables for constructing a linear programming problem
-    solutions::Vector{F}
-    h::Vector{F}
+    solutions::Vector{Float64}
+    h::Vector{Float64}
     H::Matrix{F}
     lambda_fractions::Vector{F}
     optimal_lambda::Vector{F}
-    lpmodel::GenericModel{F}
+    lpmodel::JuMP.Model
 
     function LassoQR(::Type{F}, n::Integer, r::Integer, prob::AbstractVector{<:AbstractFloat};
         nlambdas::Integer=get_hyperparam(:nlambdas), minlambda::AbstractFloat=get_hyperparam(:minlambda)) where {F<:AbstractFloat}
@@ -38,16 +38,13 @@ struct LassoQR{F<:AbstractFloat} <: MultiPostModel{F}
             exp.(range(zero(F), log(minimum_fraction), length=nlambdas))
         issorted(prob) || throw(ArgumentError("`prob` vector has to be sorted"))
         (prob[begin] > 0.0 && prob[end] < 1.0) || throw(ArgumentError("elements of `prob` must belong to an open (0, 1) interval"))
-        lpmodel = GenericModel{F}(HiGHS.Optimizer, add_bridges=false)
-        _config_solver_threads(lpmodel)
-        set_silent(lpmodel)
-        set_string_names_on_creation(lpmodel, false)
+        lpmodel = _highs_model()
         new{F}(convert(Vector{F}, prob), 
             Matrix{F}(undef, r + 1, length(prob)),
             Vector{F}(undef, r + 1),
             Vector{F}(undef, r + 1),
-            Vector{F}(undef, 2(r + 1 + n)),
-            Vector{F}(undef, 2(r + 1 + n)),
+            Vector{Float64}(undef, 2(r + 1 + n)),
+            Vector{Float64}(undef, 2(r + 1 + n)),
             Matrix{F}(undef, n, 2(r + 1 + n)),
             fractions,
             Vector{F}(undef, length(prob)),

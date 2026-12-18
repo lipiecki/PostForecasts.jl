@@ -110,7 +110,9 @@ Quantile Regression Averaging [(QRA; Nowotarski and Weron, 2014)](https://doi.or
 
 $\hat{q}_{\tau|\hat{y}^{(1)}, ..., \hat{y}^{(m)}} = \beta^{(\tau)}_0 + \beta^{(\tau)}_1\hat{y}^{(1)} + ... + \beta^{(\tau)}_m\hat{y}^{(m)}.$
 
-The coefficients $\beta^{(\tau)}_{0...m}$ are selected to minimize the pinball loss on the training window and estimated by solving a linear programming problem. For this task, Probcasts.jl employs [JuMP.jl](https://jump.dev/JuMP.jl/stable/) and HiGHS.jl packages. Different LP solvers compatible with JuMP can be used, but the constructor defaults to an open source [HiGHS](https://highs.dev).
+The coefficients $\beta^{(\tau)}_{0...m}$ are selected to minimize the pinball loss on the training window and estimated by solving a linear programming problem. PostForecasts.jl uses JuMP and HiGHS to solve the linear programs.
+
+`QR`, `iQR`, `LassoQR`, `SQR` and `iSQR` support `Float32` models. HiGHS and the NLopt smoothing step use `Float64` internally. Fitted weights, quantile levels and predictions retain the model's floating-point type. For example, `QR(Float32, 100, 2, [0.25, 0.75])` returns `Float32` predictions after training.
 
 Apart from the standard QRA introduced by [Nowotarski and Weron (2014)](https://doi.org/10.1007/s00180-014-0523-0), **PostForecasts.jl** allows to readily compute Quantile Regression Machine [(QRM; Marcjasz et al., 2020)](https://doi.org/10.1016/j.ijforecast.2019.07.002) and Quantile Regression with probability or quantile averaging [(Uniejewski et al., 2019)](https://doi.org/10.1016/j.eneco.2018.02.007). See [*Different flavors of quantile regression*](https://lipiecki.github.io/PostForecasts.jl/dev/examples/#Different-flavors-of-quantile-regression) for details.
 

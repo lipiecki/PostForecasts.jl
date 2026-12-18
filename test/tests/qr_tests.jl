@@ -82,3 +82,31 @@ end
         @test getweights(model) == weights
     end
 end
+
+@testset "Float32 quantile regression" begin
+    rng = MersenneTwister(32)
+    X = randn(rng, Float32, 60, 2)
+    y = X * Float32[2, 1] + randn(rng, Float32, 60)
+    levels = Float32[0.25, 0.5, 0.75]
+    input = Float32[0.4, -0.3]
+    for M in (QR, iQR, LassoQR, SQR, iSQR)
+        model = M(Float32, 60, 2, levels)
+        reference = M(Float64, 60, 2, levels)
+        train(model, X, y)
+        train(reference, Float64.(X), Float64.(y))
+        @test getweights(model) isa Matrix{Float32}
+        @test getquantprob(model) isa Vector{Float32}
+        @test predict(model, input, 0.5) isa Float32
+        predictions = predict(model, input)
+        @test predictions isa Vector{Float32}
+        @test predictions ≈ predict(reference, input) atol=1e-4
+        output = similar(predictions)
+        predict!(model, output, input)
+        @test output == predictions
+        if M === LassoQR
+            @test getlambdas(model) isa Vector{Float32}
+        end
+        train(model, Float64.(X), Float64.(y))
+        @test predict(model, input) ≈ predictions atol=1e-4
+    end
+end
